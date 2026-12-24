@@ -4,19 +4,21 @@ services:
     ports:
       # Published on the host's loopback only. The /mcp endpoint holds your
       # DeepSeek API key, so do not publish it on a public interface without
-      # setting HTTP_AUTH_TOKEN below. To expose it, change this to
+      # setting HTTP_AUTH_TOKEN. To expose it, change this to
       # "0.0.0.0:3000:3000" (or "3000:3000") and set HTTP_AUTH_TOKEN.
       - "127.0.0.1:3000:3000"
+    # Any other setting from .env.example can go into a .env file next to this one
+    env_file:
+      - path: .env
+        required: false
     environment:
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
       - TRANSPORT=http
       - HTTP_PORT=3000
-      # Host-header allowlist. The image already defaults this to
-      # localhost,127.0.0.1,[::1], which matches the loopback publish above.
-      # Publishing under a real hostname? Add it here, or the server will
-      # answer 403 to every request that carries it.
-      # - HTTP_ALLOWED_HOSTS=mcp.example.com
-      # Require `Authorization: Bearer <token>` on /mcp. Uncomment and set a
-      # strong value before exposing the port beyond localhost.
-      # - HTTP_AUTH_TOKEN=${HTTP_AUTH_TOKEN}
+      # Clients then have to send `Authorization: Bearer <token>` to /mcp.
+      # Empty means no authentication, which is only fine on loopback.
+      - HTTP_AUTH_TOKEN=${HTTP_AUTH_TOKEN:-}
+      # Host names clients may use. Add yours when you publish under a real
+      # one, or every request that carries it is answered with 403.
+      - HTTP_ALLOWED_HOSTS=${HTTP_ALLOWED_HOSTS:-localhost,127.0.0.1,[::1]}
     restart: unless-stopped

@@ -20,9 +20,25 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
+      # Pinned, with a checksum, because this binary gets to publish in our name.
+      # To update: take the version and the digest from
+      # https://github.com/modelcontextprotocol/registry/releases
       - name: Install mcp-publisher
+        env:
+          VERSION: v1.8.42
+          SHA256: f4d61a0bff64fb829bb9be5baaa09e9d1fa3f63ada3f25d2017ce3a4109ba694
         run: |
-          curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz mcp-publisher
+          curl -fsSL -o mcp-publisher.tar.gz "https://github.com/modelcontextprotocol/registry/releases/download/${VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          echo "${SHA256}  mcp-publisher.tar.gz" | sha256sum --check
+          tar xzf mcp-publisher.tar.gz mcp-publisher
+
+      - name: Validate server.json
+        run: ./mcp-publisher validate
+
+      # The registry checks that the package exists, and npm needs a moment
+      # before a new version is visible everywhere
+      - name: Wait for npm
+        run: ./mcp-publisher wait-for-npm
 
       - name: Authenticate to MCP Registry
         run: ./mcp-publisher login github-oidc

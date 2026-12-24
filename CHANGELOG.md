@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-25
+
+Function calling works past its first round, sessions keep what they need, and answers that failed are no longer returned as if they had not. The npm server and the hosted worker now share the code that talks to DeepSeek, so a fix in one is a fix in both.
+
+### Security
+* **`response_schema` could still be used to block the server (ReDoS).** Regex patterns were screened before use, but the screening missed some that backtrack catastrophically, for example `^(\p{L}+)+$`: a string of 31 letters kept the process busy for over a minute. Whoever can call the tool chooses the schema, so on a shared HTTP deployment one client could stop the server for all. Compiling a schema (3 s) and checking an answer against it (1 s) now run under time limits that V8 enforces from outside. `redos-detector` is gone. The hosted worker has no `response_schema` and was not affected.
+* **A `response_schema` with `"$async": true` could end the process.** Ajv reads that keyword as a request for a validator that returns a promise. Every answer was reported as valid, and one that was not ended the server for all its clients. The keyword is ignored now.
+* HTTP mode checks the bearer token before it reads the request body. It used to parse the body first.
+* `cross-spawn` 7.1.2 in the worker's lock file and `hono` 4.13.28 in both (upstream, transitive). Neither affected code is used here.
+
+### Fixed
+* **Function calling stopped after the first round.** `tool_calls` and `reasoning_content` were dropped from assistant messages, so sending a tool result back failed with a 400 from DeepSeek: "Messages with role 'tool' must be a response to a preceding message with 'tool_calls'". This affected stateless calls on both servers, and sessions as well, because they did not store the calls either.
+* **Sessions.** The system prompt was the first thing to be dropped when a session reached `MAX_SESSION_MESSAGES`, and the history could then start with a tool result that had lost its call. A failed request left its question behind without an answer. An expired session came back with its old history when its ID was used again. Two calls at once on one session could be recorded in an order the API rejects from then on, they take turns now. A function call that is never answered no longer blocks the session.
+* **A mistake in a request was treated as an outage.** Whether to try the other model was decided by looking for numbers such as 502 in the error text, and every error counted towards the circuit breaker, so five bad requests in a row shut out good ones for 30 seconds. The kind of error decides now. A bad request, a wrong key or an empty balance is reported once, without a second request to the other model.
+* **Broken answers looked complete.** A stream that ended early or carried an error event was returned as a normal answer. It is an error now, or a case for the fallback model. An answer cut off at the token limit says so in the text and not only in `finish_reason`.
+* Requests with images could fall back to `deepseek-v4-pro`, which accepts images but cannot see them and answered regardless. They stay on `deepseek-flash`.
+* `response_schema` refused ordinary e-mail patterns and any schema that declares the 2020-12 or 2019-09 dialect, including the ones Zod 4 generates. Two schemas with the same `$id` collided. A function call was treated as failed JSON and paid for again. An invalid schema was only noticed after the answer had been paid for. Keywords such as `prefixItems` were ignored without a word when the schema declared no dialect.
+* JSON recovery took the first bracket in the text for the answer, so "as noted in [1]" could win over the object after it. The largest complete value wins.
+* Cancelling a call in the client now cancels the request to DeepSeek. It used to run on and be billed.
+* `REQUEST_TIMEOUT=60s` was read as 60 milliseconds. A number that cannot be read now stops the server with a message that names the variable. Empty variables count as unset, and an unknown `DEFAULT_MODEL` falls back to `deepseek-flash` with a warning instead of failing every call.
+* HTTP mode: request bodies over 100 KB were refused, the limit is 4 MB now. An unknown or expired session gets a 404, which tells clients to connect again, where it used to be a 400. Connections of clients that went away were kept forever and are now closed after `SESSION_TTL_MINUTES`. A port that is already taken ends the process with an error.
+* Starting the server no longer waits for the connection test, so a slow network cannot make the client give up on it.
+* Chinese public holidays are priced off-peak, as DeepSeek bills them. The 2027 calendar is included.
+* With repair retries, the text showed the cost of the last attempt only. It shows the sum.
+* Hosted worker: a fully cached prompt was priced as uncached, the last line of a stream could get lost, `strict` was removed from tool definitions, and browsers were not allowed to send `Mcp-Protocol-Version`.
+
+### Added
+* Assistant messages accept `tool_calls`, `reasoning_content` and `content: null`, the way OpenAI-style histories carry them.
+* Progress notifications every 10 seconds during long calls, for clients that ask for them.
+* `fallback` in the output of `deepseek_fim`.
+* SIGTERM lets running HTTP calls finish, for up to 8 seconds.
+* The hosted worker logs one line per tool call with tool, model, outcome and duration. It never logs keys or content.
+
+### Changed
+* **`REQUEST_TIMEOUT` limits silence, not the length of an answer.** Requests are always streamed from DeepSeek, so a long answer that keeps coming is not cut off. If you had raised it for long answers, the default is enough. The `stream` parameter has no effect any more.
+* `max_tokens` goes up to 393216, which is what the API accepts.
+* Costs below one cent are shown with six decimals.
+* `server.json` lists the hosted endpoint as a remote, where MCP clients look for it.
+* The Dockerfile's settings are unchanged, but `docker-compose.yml` now passes `HTTP_AUTH_TOKEN` on. The line was commented out, so the command in the README started a server without authentication. The compose file publishes on loopback only.
+* `express` is a direct dependency. It was already installed through the MCP SDK.
+
 ## [2.5.1] - 2026-11-25
 
 2.5.0 was merged and deployed to the hosted worker on 2026-10-28, but it was never tagged or published to npm. 2.5.1 is the first npm release that carries it, so anyone on npm moves straight from 2.4.0 to 2.5.1 and gets the 2.5.0 entry below as well.
@@ -476,7 +517,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [GitHub repository](https://github.com/arikusi/deepseek-mcp-server)
 - [Issue tracker](https://github.com/arikusi/deepseek-mcp-server/issues)
 
-[Unreleased]: https://github.com/arikusi/deepseek-mcp-server/compare/v2.5.1...HEAD
+[Unreleased]: https://github.com/arikusi/deepseek-mcp-server/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/arikusi/deepseek-mcp-server/compare/v2.5.1...v2.6.0
 [2.5.1]: https://github.com/arikusi/deepseek-mcp-server/compare/v2.4.0...v2.5.1
 [2.5.0]: https://github.com/arikusi/deepseek-mcp-server/compare/v2.4.0...512f8cb
 [2.4.0]: https://github.com/arikusi/deepseek-mcp-server/compare/v2.3.0...v2.4.0

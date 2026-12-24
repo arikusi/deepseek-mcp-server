@@ -7,7 +7,7 @@ on:
 
 jobs:
   publish:
-    name: Publish to npm + MCP Registry
+    name: Publish to npm
     runs-on: ubuntu-latest
 
     permissions:
@@ -25,6 +25,13 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
           cache: 'npm'
 
+      # A release tagged v2.6.0 must not publish some other version
+      - name: Check that tag and package version match
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: test "$TAG" = "v$(node -p "require('./package.json').version")"
+
       - name: Install dependencies
         run: npm ci
 
@@ -33,6 +40,9 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+      - name: Smoke-test the build
+        run: node scripts/smoke.mjs
 
       - name: Publish to npm
         run: npm publish --access public --provenance

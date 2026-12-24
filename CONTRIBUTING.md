@@ -12,12 +12,12 @@ Be respectful, inclusive, and professional in all interactions. We're here to bu
 
 Before creating bug reports, please check existing issues to avoid duplicates. When creating a bug report, include:
 
-- **Clear title and description**
-- **Steps to reproduce** the issue
-- **Expected behavior** vs **actual behavior**
-- **Environment details** (OS, Node version, package version)
-- **Relevant logs or error messages**
-- **Code samples** if applicable
+* **Clear title and description**
+* **Steps to reproduce** the issue
+* **Expected behavior** vs **actual behavior**
+* **Environment details** (OS, Node version, package version)
+* **Relevant logs or error messages**
+* **Code samples** if applicable
 
 Use the [Bug Report template](.github/ISSUE_TEMPLATE/bug_report.md) when available.
 
@@ -25,11 +25,11 @@ Use the [Bug Report template](.github/ISSUE_TEMPLATE/bug_report.md) when availab
 
 Enhancement suggestions are welcome! Please include:
 
-- **Clear title and description** of the enhancement
-- **Use cases** - why would this be useful?
-- **Expected behavior** - how should it work?
-- **Alternative solutions** you've considered
-- **Additional context** - mockups, examples, etc.
+* **Clear title and description** of the enhancement
+* **Use cases** - why would this be useful?
+* **Expected behavior** - how should it work?
+* **Alternative solutions** you've considered
+* **Additional context** - mockups, examples, etc.
 
 Use the [Feature Request template](.github/ISSUE_TEMPLATE/feature_request.md) when available.
 
@@ -44,21 +44,21 @@ Use the [Feature Request template](.github/ISSUE_TEMPLATE/feature_request.md) wh
 
 #### Pull Request Guidelines
 
-- **One feature/fix per PR** - keep PRs focused
-- **Link related issues** using `Fixes #123` or `Relates to #456`
-- **Include tests** for new functionality
-- **Update CHANGELOG.md** under "Unreleased" section
-- **Ensure CI passes** before requesting review
-- **Respond to feedback** promptly and professionally
+* **One feature/fix per PR** - keep PRs focused
+* **Link related issues** using `Fixes #123` or `Relates to #456`
+* **Include tests** for new functionality
+* **Update CHANGELOG.md** under "Unreleased" section
+* **Ensure CI passes** before requesting review
+* **Respond to feedback** promptly and professionally
 
 ## Development Setup
 
 ### Prerequisites
 
-- Node.js 22+
-- Git
-- TypeScript knowledge
-- A DeepSeek API key for testing
+* Node.js 22+
+* Git
+* TypeScript knowledge
+* A DeepSeek API key for testing
 
 ### Setup Steps
 
@@ -82,41 +82,30 @@ npm run lint
 
 ### Project Structure
 
-```
-deepseek-mcp-server/
-├── src/
-│   ├── index.ts              # Main MCP server
-│   ├── deepseek-client.ts    # DeepSeek API client
-│   └── types.ts              # TypeScript types
-├── dist/                     # Compiled output (git-ignored)
-├── .github/                  # GitHub templates and workflows
-├── package.json              # Dependencies and scripts
-├── tsconfig.json             # TypeScript configuration
-├── README.md                 # Main documentation
-├── CONTRIBUTING.md           # This file
-├── CHANGELOG.md              # Version history
-└── LICENSE                   # MIT License
-```
+The [README](README.md#project-structure) describes every module. Two things are easy to miss:
+
+1. The Cloudflare Worker in `worker/` has its own `package.json` and is deployed to production on every merge to `main`. It imports the modules the README lists as shared, so those must not use Node.js APIs or read the configuration.
+2. Tool parameters live in `src/schemas.ts` and prices in `src/cost.ts`, once for both servers.
 
 ## Coding Standards
 
 ### TypeScript
 
-- Use **strict mode** - all types should be explicit
-- Prefer **interfaces** over type aliases for object shapes
-- Use **async/await** over raw promises
-- Document complex functions with **JSDoc comments**
-- Follow **functional programming** principles where appropriate
+* Use **strict mode** - all types should be explicit
+* Prefer **interfaces** over type aliases for object shapes
+* Use **async/await** over raw promises
+* Document complex functions with **JSDoc comments**
+* Follow **functional programming** principles where appropriate
 
 ### Code Style
 
 We use TypeScript's built-in formatter. Key points:
 
-- **2 spaces** for indentation
-- **Single quotes** for strings
-- **Semicolons** required
-- **Trailing commas** in multi-line structures
-- **Meaningful variable names** - clarity over brevity
+* **2 spaces** for indentation
+* **Single quotes** for strings
+* **Semicolons** required
+* **Trailing commas** in multi-line structures
+* **Meaningful variable names** - clarity over brevity
 
 ### Example
 
@@ -149,14 +138,14 @@ Write clear, concise commit messages that explain **what** changed and **why**.
 
 ### Types
 
-- `feat`: New feature
-- `fix`: Bug fix
-- `docs`: Documentation changes
-- `style`: Code style changes (formatting, no logic change)
-- `refactor`: Code refactoring
-- `test`: Adding or updating tests
-- `chore`: Maintenance tasks
-- `perf`: Performance improvements
+* `feat`: New feature
+* `fix`: Bug fix
+* `docs`: Documentation changes
+* `style`: Code style changes (formatting, no logic change)
+* `refactor`: Code refactoring
+* `test`: Adding or updating tests
+* `chore`: Maintenance tasks
+* `perf`: Performance improvements
 
 ### Examples
 
@@ -180,46 +169,60 @@ Fixes #38
 
 ## Testing
 
-Currently, the project uses basic testing. We welcome contributions to improve test coverage!
-
-### Running Tests
+Vitest runs the tests of the server and the worker:
 
 ```bash
-npm test
+npm test                        # everything, no API key needed
+npx vitest run src/app.test.ts  # one file
+npm run test:coverage
+npm run lint                    # type-check, tests included
+npm run build && node scripts/smoke.mjs
 ```
+
+For the worker, run `npm ci`, `npm run typecheck` and `npx wrangler deploy --dry-run` in `worker/`.
 
 ### Writing Tests
 
-(TODO: Add testing framework and guidelines)
+Test behaviour from the MCP client's side where you can. `src/app.test.ts` has a real client, the real server and a fake DeepSeek (`src/testing/fake-deepseek.ts`) that you give the replies to:
+
+```typescript
+it('answers from the other model when DeepSeek is overloaded', async () => {
+  await connect();
+  api.reply(failure(503, 'overloaded'), answer('from pro'));
+  const result = await chat({});
+  expect(result.data.fallback).toMatchObject({ fallbackModel: 'deepseek-v4-pro' });
+});
+```
+
+HTTP mode has the same setup in `src/http.test.ts`, the worker in `worker/src/worker.test.ts`. A bug fix comes with a test that fails without it.
 
 ## Documentation
 
 Good documentation is crucial! When contributing:
 
-- **Update README.md** if you change user-facing behavior
-- **Update CHANGELOG.md** for all notable changes
-- **Add JSDoc comments** for public APIs
-- **Include code examples** where helpful
-- **Keep it concise** but complete
+* **Update README.md** if you change user-facing behavior
+* **Update CHANGELOG.md** for all notable changes
+* **Add JSDoc comments** for public APIs
+* **Include code examples** where helpful
+* **Keep it concise** but complete
 
 ## Release Process
 
 (For maintainers)
 
-1. Update version in `package.json`
-2. Update `CHANGELOG.md` with release notes
-3. Commit: `chore(release): v1.x.x`
-4. Tag: `git tag v1.x.x`
-5. Push: `git push origin main --tags`
-6. Publish: `npm publish --access public`
-7. Create GitHub release
+1. Set the version in `package.json`, `server.json` and `worker/package.json`, and run `npm install --package-lock-only` in both folders. `src/release.test.ts` fails when one is missed.
+2. Move the "Unreleased" entries in `CHANGELOG.md` under the new version, add its compare link, and bring `llms-full.txt` up to date.
+3. Merge that to `main` through a pull request. The worker is live a few minutes later.
+4. Create a GitHub release with the tag `vX.Y.Z`. The Publish workflow puts the package on npm, and the MCP Registry workflow follows it.
+
+Every November China publishes the public holidays of the next year. They are billed off-peak and have to be added in `src/cost.ts`.
 
 ## Getting Help
 
-- Read the [README](README.md)
-- Check [existing issues](https://github.com/arikusi/deepseek-mcp-server/issues)
-- Start a [discussion](https://github.com/arikusi/deepseek-mcp-server/discussions)
-- Open a [new issue](https://github.com/arikusi/deepseek-mcp-server/issues/new)
+* Read the [README](README.md)
+* Check [existing issues](https://github.com/arikusi/deepseek-mcp-server/issues)
+* Start a [discussion](https://github.com/arikusi/deepseek-mcp-server/discussions)
+* Open a [new issue](https://github.com/arikusi/deepseek-mcp-server/issues/new)
 
 ## License
 

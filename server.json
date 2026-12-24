@@ -6,14 +6,20 @@
     "url": "https://github.com/arikusi/deepseek-mcp-server",
     "source": "github"
   },
-  "version": "2.5.1",
+  "version": "2.6.0",
   "websiteUrl": "https://mcp.tahirl.com",
-  "icon": "https://raw.githubusercontent.com/arikusi/deepseek-mcp-server/main/icon.png",
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/arikusi/deepseek-mcp-server/main/icon.png",
+      "mimeType": "image/png",
+      "sizes": ["512x512"]
+    }
+  ],
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@arikusi/deepseek-mcp-server",
-      "version": "2.5.1",
+      "version": "2.6.0",
       "transport": {
         "type": "stdio"
       },
@@ -23,23 +29,34 @@
           "description": "DeepSeek API key",
           "isRequired": true,
           "isSecret": true
+        },
+        {
+          "name": "DEFAULT_MODEL",
+          "description": "Model used when a call names none",
+          "default": "deepseek-flash",
+          "choices": ["deepseek-flash", "deepseek-v4-pro"]
         }
       ]
-    },
+    }
+  ],
+  "remotes": [
     {
-      "registryType": "npm",
-      "identifier": "@arikusi/deepseek-mcp-server",
-      "version": "2.5.1",
-      "transport": {
-        "type": "streamable-http",
-        "url": "https://deepseek-mcp.tahirl.com/mcp"
-      },
-      "environmentVariables": [
+      "type": "streamable-http",
+      "url": "https://deepseek-mcp.tahirl.com/mcp",
+      "headers": [
         {
-          "name": "DEEPSEEK_API_KEY",
-          "description": "DeepSeek API key (sent as Bearer token)",
+          "name": "Authorization",
+          "description": "Your DeepSeek API key as a bearer token",
           "isRequired": true,
-          "isSecret": true
+          "isSecret": true,
+          "value": "Bearer {deepseek_api_key}",
+          "variables": {
+            "deepseek_api_key": {
+              "description": "DeepSeek API key from https://platform.deepseek.com",
+              "isRequired": true,
+              "isSecret": true
+            }
+          }
         }
       ]
     }
