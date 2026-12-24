@@ -8,6 +8,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { once } from 'node:events';
 import http, { type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHttpServerFactory, httpOptionsFrom } from './app.js';
 import { loadConfig, resetConfig } from './config.js';
@@ -53,7 +54,7 @@ async function connect(headers: Record<string, string> = {}) {
 function request(
   method: string,
   headers: Record<string, string> = {},
-  body?: string,
+  body?: string | Buffer,
   path = '/mcp'
 ): Promise<{ status: number; json: any }> {
   return new Promise((resolve, reject) => {
@@ -174,6 +175,9 @@ describe('requests that go wrong', () => {
     expect([broken.status, broken.json.error.code]).toEqual([400, -32700]);
     const large = await request('POST', JSON_HEADERS, JSON.stringify('x'.repeat(5_000_000)));
     expect([large.status, large.json.jsonrpc]).toEqual([413, '2.0']);
+    const gzip = { ...JSON_HEADERS, 'content-encoding': 'gzip' };
+    const compressed = await request('POST', gzip, gzipSync(ping));
+    expect([compressed.status, compressed.json.jsonrpc]).toEqual([415, '2.0']);
   });
 
   it('takes a prompt well past the 100 KB default of Express', async () => {

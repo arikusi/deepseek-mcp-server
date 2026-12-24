@@ -159,7 +159,9 @@ export function createHttpApp(
     });
   }
 
-  app.use(express.json({ limit: BODY_LIMIT }));
+  // Compressed bodies are refused, as in the SDK's own app: they would let a
+  // small request unpack into a large one.
+  app.use(express.json({ limit: BODY_LIMIT, inflate: false }));
 
   // Health check endpoint
   app.get('/health', (_req, res) => {
@@ -234,8 +236,10 @@ export function createHttpApp(
     const status: number = error?.status ?? 500;
     if (status === 413) {
       sendRpcError(res, 413, -32000, `Request body is larger than ${BODY_LIMIT}`);
+    } else if (error?.type === 'entity.parse.failed') {
+      sendRpcError(res, 400, -32700, 'Parse error: request body is not valid JSON');
     } else if (status >= 400 && status < 500) {
-      sendRpcError(res, status, -32700, 'Parse error: request body is not valid JSON');
+      sendRpcError(res, status, -32000, `Bad Request: ${error.message}`);
     } else {
       console.error('[DeepSeek MCP] HTTP error:', error);
       sendRpcError(res, 500, -32603, 'Internal server error');
