@@ -21,15 +21,10 @@ jobs:
 
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # The job names are required checks on main: when the matrix changes, the
+        # branch protection has to change with it or nothing can be merged.
+        os: [ubuntu-latest, windows-latest, macos-latest]
         node-version: [22.x, 24.x, 26.x]
-        # macOS runners are scarce and used to hold up every pull request for
-        # longer than everything else together, so one Node version has to do.
-        # These names are required checks on main: when the matrix changes,
-        # change the branch protection with it or nothing can be merged.
-        include:
-          - os: macos-latest
-            node-version: 24.x
 
     steps:
       - name: Checkout code
