@@ -9,7 +9,8 @@
  */
 
 import { CircuitBreakerOpenError } from './errors.js';
-import type { CircuitBreakerState, CircuitBreakerStatus } from './types.js';
+
+export type CircuitBreakerState = 'CLOSED' | 'OPEN' | 'HALF_OPEN';
 
 export class CircuitBreaker {
   private state: CircuitBreakerState = 'CLOSED';
@@ -27,8 +28,14 @@ export class CircuitBreaker {
    * - CLOSED: pass through, track failures
    * - OPEN: reject immediately (fast-fail) unless timeout elapsed → HALF_OPEN
    * - HALF_OPEN: allow one probe request
+   *
+   * `isFailure` says which errors speak about the API's health. Others, such as
+   * a rejected request or a cancelled call, pass through without counting.
    */
-  async execute<T>(fn: () => Promise<T>): Promise<T> {
+  async execute<T>(
+    fn: () => Promise<T>,
+    isFailure: (error: unknown) => boolean = () => true
+  ): Promise<T> {
     if (this.state === 'OPEN') {
       // Check if enough time has elapsed to try half-open
       if (Date.now() - this.lastFailureTime >= this.openTimeout) {
@@ -54,39 +61,15 @@ export class CircuitBreaker {
       this.onSuccess();
       return result;
     } catch (error) {
-      this.onFailure();
+      if (isFailure(error)) this.onFailure();
+      else this.halfOpenInProgress = false; // let the next request probe
       throw error;
     }
   }
 
-  /**
-   * Get current circuit breaker status
-   */
-  getStatus(): CircuitBreakerStatus {
-    // Auto-transition from OPEN to HALF_OPEN if timeout elapsed
-    if (
-      this.state === 'OPEN' &&
-      Date.now() - this.lastFailureTime >= this.openTimeout
-    ) {
-      this.state = 'HALF_OPEN';
-      this.halfOpenInProgress = false;
-    }
-
-    return {
-      state: this.state,
-      failureCount: this.failureCount,
-      lastFailureTime: this.lastFailureTime,
-    };
-  }
-
-  /**
-   * Manually reset the circuit breaker to CLOSED state
-   */
-  reset(): void {
-    this.state = 'CLOSED';
-    this.failureCount = 0;
-    this.lastFailureTime = 0;
-    this.halfOpenInProgress = false;
+  /** Current state, for logs and tests */
+  getState(): CircuitBreakerState {
+    return this.state;
   }
 
   private onSuccess(): void {

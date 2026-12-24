@@ -11,15 +11,10 @@ const { mockCreate } = vi.hoisted(() => ({
   mockCreate: vi.fn(),
 }));
 
-vi.mock('openai', () => ({
-  default: class MockOpenAI {
-    chat = {
-      completions: {
-        create: mockCreate,
-      },
-    };
-  },
-}));
+vi.mock('openai', async (importOriginal) => {
+  const { mockOpenAI } = await import('./testing/openai-mock.js');
+  return mockOpenAI(await importOriginal(), { chat: mockCreate });
+});
 
 const { DeepSeekClient } = await import('./deepseek-client.js');
 
@@ -237,12 +232,10 @@ describe('Function Calling', () => {
         tool_choice: 'auto',
       });
 
-      expect(mockCreate).toHaveBeenCalledWith(
-        expect.objectContaining({
+      expect(mockCreate.mock.lastCall![0]).toMatchObject({
           tools,
           tool_choice: 'auto',
-        })
-      );
+        });
     });
 
     it('should not include tools when not provided', async () => {

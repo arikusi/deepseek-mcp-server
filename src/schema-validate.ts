@@ -1,28 +1,41 @@
 /**
- * JSON Schema validation for response_schema.
+ * Validates the model's JSON against a caller-supplied JSON Schema.
  *
- * json_mode guarantees valid JSON but not the right *shape*. When a caller
- * supplies a response_schema (a JSON Schema), the server validates the parsed
- * model output against it and can drive repair retries. This module wraps Ajv
- * with a small compiled-validator cache and turns Ajv's error array into a
- * single human-readable string suitable for feeding back to the model.
+ * Compiling and running such a schema means executing caller-supplied regular
+ * expressions, and one like `^(a+)+$` can block the event loop for minutes. Every
+ * Ajv call therefore runs under a hard time limit that V8 enforces from outside,
+ * whatever the pattern looks like. Screening the patterns instead was tried and
+ * dropped: it missed Unicode patterns and refused ordinary e-mail ones.
  */
 
-import { Ajv, type ValidateFunction } from 'ajv';
-import { isSafe } from 'redos-detector';
+import vm from 'node:vm';
+import { Ajv, type Options, type ValidateFunction } from 'ajv';
+import { Ajv2019 } from 'ajv/dist/2019.js';
+import { Ajv2020 } from 'ajv/dist/2020.js';
 
-// One Ajv instance for the process. allErrors so the repair message lists every
-// problem at once; strict:false so ordinary JSON Schemas from callers (which may
-// use keywords/formats Ajv doesn't recognize) don't get rejected as invalid.
-const ajv = new Ajv({ allErrors: true, strict: false });
+/**
+ * Compiling takes a while for a large schema or on a small machine, and runs none
+ * of the caller's patterns. Checking runs them, and is fast unless one of them is
+ * out of hand.
+ */
+const COMPILE_LIMIT_MS = 3000;
+const CHECK_LIMIT_MS = 1000;
 
-/** Cap on schema-walk recursion depth — a defensive bound against a pathologically
- *  deep caller schema; well past anything a real response_schema needs.
- *  Exceeding it is fail-closed: a schema we cannot fully screen is rejected
- *  rather than accepted un-screened. See assertSchemaPatternsSafe. */
-const MAX_SCHEMA_DEPTH = 200;
+/** Compiled validators kept around, oldest dropped first */
+const CACHE_SIZE = 100;
 
-/** Cache compiled validators keyed by the schema's JSON string. */
+/** Longer schemas are compiled every time, so that the cache stays small */
+const MAX_CACHED_SCHEMA_LENGTH = 64 * 1024;
+
+/** The error goes to the model and is paid for, so it lists only so much */
+const MAX_REPORTED_ERRORS = 20;
+const MAX_ERROR_LENGTH = 2000;
+
+// allErrors so the repair message lists every problem at once; strict:false so
+// keywords and formats Ajv does not recognise don't make a schema invalid.
+const AJV_OPTIONS: Options = { allErrors: true, strict: false, logger: false };
+
+/** Compiled validators keyed by the schema's JSON string. */
 const validatorCache = new Map<string, ValidateFunction>();
 
 export interface SchemaValidationResult {
@@ -33,124 +46,113 @@ export interface SchemaValidationResult {
 }
 
 /**
- * Thrown when the supplied response_schema itself is not a compilable JSON
- * Schema — a caller error, distinct from the model producing invalid output.
+ * Thrown when the supplied response_schema itself cannot be used, as opposed to
+ * the model producing output that does not match it.
  */
 export class InvalidSchemaError extends Error {
   constructor(message: string) {
-    super(message);
+    super(`Invalid response_schema: ${message}`);
     this.name = 'InvalidSchemaError';
   }
 }
 
-/**
- * Reject a single regex that is vulnerable to catastrophic backtracking.
- * Caller-supplied schema patterns are compiled by Ajv into native RegExp
- * objects; a pattern like `^(a+)+$` tested against a non-matching string blocks
- * the event loop for minutes, so one request could stall the whole server. We
- * refuse such a pattern up front as a caller error. redos-detector's own
- * analysis is internally step-/time-bounded, so this check can't itself hang.
- */
-function assertRegexSafe(pattern: string): void {
-  let re: RegExp;
+const sandbox: { task?: () => unknown } = {};
+const context = vm.createContext(sandbox);
+const runTask = new vm.Script('task()');
+
+/** Run synchronous code, interrupting it (regex matching included) at the limit */
+function withTimeLimit<T>(limitMs: number, timeoutMessage: string, task: () => T): T {
+  sandbox.task = task;
   try {
-    re = new RegExp(pattern);
-  } catch {
-    // A syntactically invalid pattern is not a ReDoS risk; let Ajv surface it
-    // as an invalid schema when it compiles.
-    return;
-  }
-  if (!isSafe(re).safe) {
-    throw new InvalidSchemaError(
-      `Invalid response_schema: regex pattern ${JSON.stringify(
-        pattern
-      )} is vulnerable to catastrophic backtracking (ReDoS) and was rejected. Use a simpler, linear-time pattern.`
-    );
-  }
-}
-
-/**
- * Walk a JSON Schema and ReDoS-check every regex it carries: `pattern` values
- * (whose value is the regex) and `patternProperties` keys (which are regexes).
- * Recursion covers nested subschemas ($defs, items, allOf, propertyNames, …).
- * Throws InvalidSchemaError on the first unsafe pattern, and also when the
- * schema is too deep to screen in full (see MAX_SCHEMA_DEPTH).
- */
-function assertSchemaPatternsSafe(node: unknown, depth = 0): void {
-  if (node === null || typeof node !== 'object') return;
-
-  // Fail closed. Returning here instead would leave the rest of the schema
-  // un-screened while Ajv still compiles it in full, so a caller could park an
-  // unsafe pattern below the cap and reach it from a shallow `$ref`.
-  if (depth > MAX_SCHEMA_DEPTH) {
-    throw new InvalidSchemaError(
-      `Invalid response_schema: schema nests deeper than ${MAX_SCHEMA_DEPTH} levels, ` +
-        'so it cannot be fully screened for ReDoS-prone regex patterns. Flatten the schema.'
-    );
-  }
-
-  if (Array.isArray(node)) {
-    for (const item of node) assertSchemaPatternsSafe(item, depth + 1);
-    return;
-  }
-
-  for (const [key, value] of Object.entries(node)) {
-    if (key === 'pattern' && typeof value === 'string') {
-      assertRegexSafe(value);
-    } else if (
-      key === 'patternProperties' &&
-      value !== null &&
-      typeof value === 'object' &&
-      !Array.isArray(value)
-    ) {
-      for (const patternKey of Object.keys(value)) assertRegexSafe(patternKey);
+    return runTask.runInContext(context, { timeout: limitMs }) as T;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') {
+      throw new InvalidSchemaError(timeoutMessage);
     }
-    assertSchemaPatternsSafe(value, depth + 1);
+    throw error;
+  } finally {
+    sandbox.task = undefined;
   }
 }
 
+/** Keywords draft-07 does not know and would ignore without a word */
+const NEWER_KEYWORDS =
+  /"(?:prefixItems|unevaluated(?:Items|Properties)|dependent(?:Schemas|Required)|(?:min|max)Contains|\$dynamicRef)":/;
+
 /**
- * Compile (and cache) a validator for the given JSON Schema.
- * Throws InvalidSchemaError if the schema cannot be compiled or carries a
- * regex pattern vulnerable to catastrophic backtracking (ReDoS).
+ * Compile a schema with the dialect it declares, or else the one its keywords
+ * need. Each gets its own Ajv, so an `$id` neither clashes with nor can be
+ * referenced from another caller's schema.
  */
-function getValidator(schema: Record<string, unknown>): ValidateFunction {
+function compile(schema: Record<string, unknown>, key: string): ValidateFunction {
+  // $async is an Ajv extension that makes the validator return a promise. Every
+  // answer would pass, and the rejection of a wrong one would end the process.
+  const { $schema, $async: _async, ...rest } = schema;
+  const dialect =
+    typeof $schema === 'string' ? $schema : NEWER_KEYWORDS.test(key) ? '2020-12' : '';
+  const AjvClass = dialect.includes('2020-12')
+    ? Ajv2020
+    : dialect.includes('2019-09')
+      ? Ajv2019
+      : Ajv;
+  return new AjvClass(AJV_OPTIONS).compile(rest);
+}
+
+/**
+ * Compile (and cache) the validator for a schema. Call it before spending money
+ * on a request whose answer the schema could never check.
+ * Throws InvalidSchemaError if the schema cannot be compiled.
+ */
+export function prepareSchema(schema: Record<string, unknown>): ValidateFunction {
   const key = JSON.stringify(schema);
   const cached = validatorCache.get(key);
   if (cached) return cached;
 
-  // Refuse ReDoS-prone patterns before Ajv turns them into live RegExp objects.
-  assertSchemaPatternsSafe(schema);
-
-  let compiled: ValidateFunction;
+  let validator: ValidateFunction;
   try {
-    compiled = ajv.compile(schema);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    throw new InvalidSchemaError(`Invalid response_schema: ${message}`);
+    validator = withTimeLimit(
+      COMPILE_LIMIT_MS,
+      `compiling it took longer than ${COMPILE_LIMIT_MS} ms, use a smaller one`,
+      () => compile(schema, key)
+    );
+  } catch (error) {
+    if (error instanceof InvalidSchemaError) throw error;
+    throw new InvalidSchemaError(error instanceof Error ? error.message : String(error));
   }
-  validatorCache.set(key, compiled);
-  return compiled;
+
+  if (key.length > MAX_CACHED_SCHEMA_LENGTH) return validator;
+  if (validatorCache.size >= CACHE_SIZE) {
+    const oldest = validatorCache.keys().next();
+    if (!oldest.done) validatorCache.delete(oldest.value);
+  }
+  validatorCache.set(key, validator);
+  return validator;
 }
 
 /**
  * Validate a parsed value against a JSON Schema.
- * Throws InvalidSchemaError if the schema itself is malformed.
+ * Throws InvalidSchemaError if the schema is malformed or too slow to run.
  */
 export function validateAgainstSchema(
   value: unknown,
   schema: Record<string, unknown>
 ): SchemaValidationResult {
-  const validate = getValidator(schema);
-  const valid = validate(value);
-  if (valid) return { valid: true };
+  const validate = prepareSchema(schema);
+  const valid = withTimeLimit(
+    CHECK_LIMIT_MS,
+    `checking the answer took longer than ${CHECK_LIMIT_MS} ms. A regex pattern in it probably backtracks catastrophically (ReDoS), use a simpler one`,
+    () => validate(value)
+  );
+  if (valid === true) return { valid: true };
 
-  const error = (validate.errors ?? [])
-    .map((e) => {
-      const path = e.instancePath || '(root)';
-      return `${path} ${e.message ?? 'is invalid'}`.trim();
-    })
-    .join('; ');
+  const errors = validate.errors ?? [];
+  let error = errors
+    .slice(0, MAX_REPORTED_ERRORS)
+    .map((e) => `${e.instancePath || '(root)'} ${e.message ?? 'is invalid'}`.trim())
+    .join('; ')
+    .slice(0, MAX_ERROR_LENGTH);
+  const omitted = errors.length - MAX_REPORTED_ERRORS;
+  if (omitted > 0) error += `; and ${omitted} more`;
 
   return { valid: false, error: error || 'value does not match schema' };
 }

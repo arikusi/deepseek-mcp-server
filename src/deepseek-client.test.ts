@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { httpError } from './testing/openai-mock.js';
 import { loadConfig, resetConfig } from './config.js';
 
 const { mockCreate, mockFimCreate } = vi.hoisted(() => ({
@@ -6,18 +7,10 @@ const { mockCreate, mockFimCreate } = vi.hoisted(() => ({
   mockFimCreate: vi.fn(),
 }));
 
-vi.mock('openai', () => ({
-  default: class MockOpenAI {
-    chat = {
-      completions: {
-        create: mockCreate,
-      },
-    };
-    completions = {
-      create: mockFimCreate,
-    };
-  },
-}));
+vi.mock('openai', async (importOriginal) => {
+  const { mockOpenAI } = await import('./testing/openai-mock.js');
+  return mockOpenAI(await importOriginal(), { chat: mockCreate, fim: mockFimCreate });
+});
 
 // Import after mock setup
 const { DeepSeekClient } = await import('./deepseek-client.js');
@@ -26,6 +19,7 @@ describe('DeepSeekClient', () => {
   beforeEach(() => {
     resetConfig();
     process.env.DEEPSEEK_API_KEY = 'test-key';
+    delete process.env.FALLBACK_ENABLED;
     loadConfig();
     mockCreate.mockReset();
     mockFimCreate.mockReset();
@@ -259,7 +253,7 @@ describe('DeepSeekClient', () => {
     });
 
     it('should throw FallbackExhaustedError on retryable API error (both models fail)', async () => {
-      mockCreate.mockRejectedValue(new Error('API rate limit exceeded'));
+      mockCreate.mockRejectedValue(httpError(429, 'API rate limit exceeded'));
 
       const client = new DeepSeekClient();
       await expect(
@@ -271,7 +265,7 @@ describe('DeepSeekClient', () => {
     });
 
     it('should throw ApiError on non-retryable error (no fallback)', async () => {
-      mockCreate.mockRejectedValue(new Error('Invalid request format'));
+      mockCreate.mockRejectedValue(httpError(400, 'Invalid request format'));
 
       const client = new DeepSeekClient();
       await expect(
@@ -279,7 +273,7 @@ describe('DeepSeekClient', () => {
           model: 'deepseek-chat',
           messages: [{ role: 'user', content: 'Hi' }],
         })
-      ).rejects.toThrow('DeepSeek API Error: Invalid request format');
+      ).rejects.toThrow('DeepSeek API Error: 400 Invalid request format');
     });
 
     it('should throw when no choices returned', async () => {
@@ -345,11 +339,9 @@ describe('DeepSeekClient', () => {
         thinking: { type: 'enabled' },
       });
 
-      expect(mockCreate).toHaveBeenCalledWith(
-        expect.objectContaining({
+      expect(mockCreate.mock.lastCall![0]).toMatchObject({
           thinking: { type: 'enabled' },
-        })
-      );
+        });
     });
 
     it('should filter incompatible params when thinking is enabled', async () => {
@@ -372,13 +364,11 @@ describe('DeepSeekClient', () => {
         messages: [{ role: 'user', content: 'Think' }],
         thinking: { type: 'enabled' },
         temperature: 0.5,
-        top_p: 0.9,
       });
 
-      // temperature and top_p are not sent while thinking mode is active
+      // temperature is not sent while thinking mode is active
       const callArgs = mockCreate.mock.calls[0][0];
       expect(callArgs.temperature).toBeUndefined();
-      expect(callArgs.top_p).toBeUndefined();
       expect(callArgs.thinking).toEqual({ type: 'enabled' });
 
       mockError.mockRestore();
@@ -403,15 +393,13 @@ describe('DeepSeekClient', () => {
         response_format: { type: 'json_object' },
       });
 
-      expect(mockCreate).toHaveBeenCalledWith(
-        expect.objectContaining({
+      expect(mockCreate.mock.lastCall![0]).toMatchObject({
           response_format: { type: 'json_object' },
-        })
-      );
+        });
     });
   });
 
-  describe('createStreamingChatCompletion', () => {
+  describe('stream handling and fallback', () => {
     it('should accumulate streamed content', async () => {
       const chunks = [
         {
@@ -442,7 +430,7 @@ describe('DeepSeekClient', () => {
       });
 
       const client = new DeepSeekClient();
-      const response = await client.createStreamingChatCompletion({
+      const response = await client.createChatCompletion({
         model: 'deepseek-chat',
         messages: [{ role: 'user', content: 'Hi' }],
       });
@@ -524,7 +512,7 @@ describe('DeepSeekClient', () => {
       });
 
       const client = new DeepSeekClient();
-      const response = await client.createStreamingChatCompletion({
+      const response = await client.createChatCompletion({
         model: 'deepseek-chat',
         messages: [{ role: 'user', content: 'Weather?' }],
         tools: [
@@ -585,7 +573,7 @@ describe('DeepSeekClient', () => {
       });
 
       const client = new DeepSeekClient();
-      const response = await client.createStreamingChatCompletion({
+      const response = await client.createChatCompletion({
         model: 'deepseek-reasoner',
         messages: [{ role: 'user', content: 'Think about this' }],
       });
@@ -623,7 +611,7 @@ describe('DeepSeekClient', () => {
       });
 
       const client = new DeepSeekClient();
-      const response = await client.createStreamingChatCompletion({
+      const response = await client.createChatCompletion({
         model: 'deepseek-chat',
         messages: [{ role: 'user', content: 'Hi' }],
       });
@@ -632,16 +620,16 @@ describe('DeepSeekClient', () => {
       expect(response.usage.prompt_cache_miss_tokens).toBe(40);
     });
 
-    it('should handle streaming error', async () => {
+    it('should surface a network error', async () => {
       mockCreate.mockRejectedValue(new Error('Stream connection lost'));
 
       const client = new DeepSeekClient();
       await expect(
-        client.createStreamingChatCompletion({
+        client.createChatCompletion({
           model: 'deepseek-chat',
           messages: [{ role: 'user', content: 'Hi' }],
         })
-      ).rejects.toThrow('DeepSeek Streaming API Error: Stream connection lost');
+      ).rejects.toThrow('DeepSeek API Error: Stream connection lost');
     });
 
     it('should fallback to other model on streaming retryable error', async () => {
@@ -649,7 +637,7 @@ describe('DeepSeekClient', () => {
       mockCreate.mockImplementation(() => {
         callCount++;
         if (callCount === 1) {
-          return Promise.reject(new Error('429 rate limit'));
+          return Promise.reject(httpError(429, 'rate limit'));
         }
         return Promise.resolve({
           [Symbol.asyncIterator]: async function* () {
@@ -668,7 +656,7 @@ describe('DeepSeekClient', () => {
 
       const mockError = vi.spyOn(console, 'error').mockImplementation(() => {});
       const client = new DeepSeekClient();
-      const response = await client.createStreamingChatCompletion({
+      const response = await client.createChatCompletion({
         model: 'deepseek-chat',
         messages: [{ role: 'user', content: 'Hi' }],
       });
@@ -682,29 +670,29 @@ describe('DeepSeekClient', () => {
     });
 
     it('should throw FallbackExhaustedError when streaming both models fail', async () => {
-      mockCreate.mockRejectedValue(new Error('503 service unavailable'));
+      mockCreate.mockRejectedValue(httpError(503, 'service unavailable'));
 
       const mockError = vi.spyOn(console, 'error').mockImplementation(() => {});
       const client = new DeepSeekClient();
       await expect(
-        client.createStreamingChatCompletion({
+        client.createChatCompletion({
           model: 'deepseek-chat',
           messages: [{ role: 'user', content: 'Hi' }],
         })
-      ).rejects.toThrow('All models failed (streaming)');
+      ).rejects.toThrow('All models failed (DeepSeek API)');
       mockError.mockRestore();
     });
 
-    it('should not fallback on streaming non-retryable error', async () => {
-      mockCreate.mockRejectedValue(new Error('Invalid request format'));
+    it('should not fallback on a request error', async () => {
+      mockCreate.mockRejectedValue(httpError(400, 'Invalid request format'));
 
       const client = new DeepSeekClient();
       await expect(
-        client.createStreamingChatCompletion({
+        client.createChatCompletion({
           model: 'deepseek-chat',
           messages: [{ role: 'user', content: 'Hi' }],
         })
-      ).rejects.toThrow('DeepSeek Streaming API Error: Invalid request format');
+      ).rejects.toThrow('DeepSeek API Error: 400 Invalid request format');
 
       // mockCreate should only be called once (no fallback attempt)
       expect(mockCreate).toHaveBeenCalledTimes(1);
@@ -716,20 +704,17 @@ describe('DeepSeekClient', () => {
       process.env.FALLBACK_ENABLED = 'false';
       loadConfig();
 
-      mockCreate.mockRejectedValue(new Error('429 rate limit'));
+      mockCreate.mockRejectedValue(httpError(429, 'rate limit'));
 
       const client = new DeepSeekClient();
       await expect(
-        client.createStreamingChatCompletion({
+        client.createChatCompletion({
           model: 'deepseek-chat',
           messages: [{ role: 'user', content: 'Hi' }],
         })
-      ).rejects.toThrow('DeepSeek Streaming API Error');
+      ).rejects.toThrow('DeepSeek API Error: 429');
 
       expect(mockCreate).toHaveBeenCalledTimes(1);
-
-      // Clean up
-      delete process.env.FALLBACK_ENABLED;
     });
   });
 
@@ -747,9 +732,7 @@ describe('DeepSeekClient', () => {
           model: model as 'deepseek-flash',
           messages: [{ role: 'user', content: 'Hi' }],
         });
-        expect(mockCreate).toHaveBeenCalledWith(
-          expect.objectContaining({ model: 'deepseek-flash', thinking: { type: 'disabled' } })
-        );
+        expect(mockCreate.mock.lastCall![0]).toMatchObject({ model: 'deepseek-flash', thinking: { type: 'disabled' } });
         expect(response.effective?.model).toBe('deepseek-flash');
       }
     );
@@ -787,12 +770,10 @@ describe('DeepSeekClient', () => {
         messages: [{ role: 'user', content: 'Think about this' }],
       });
 
-      expect(mockCreate).toHaveBeenCalledWith(
-        expect.objectContaining({
+      expect(mockCreate.mock.lastCall![0]).toMatchObject({
           model: 'deepseek-flash',
           thinking: { type: 'enabled' },
-        })
-      );
+        });
       mockError.mockRestore();
     });
 
@@ -814,14 +795,12 @@ describe('DeepSeekClient', () => {
         model: 'deepseek-reasoner',
         messages: [{ role: 'user', content: 'Think' }],
         temperature: 0.5,
-        top_p: 0.9,
       });
 
       const callArgs = mockCreate.mock.calls[0][0];
       expect(callArgs.model).toBe('deepseek-flash');
       expect(callArgs.thinking).toEqual({ type: 'enabled' });
       expect(callArgs.temperature).toBeUndefined();
-      expect(callArgs.top_p).toBeUndefined();
       mockError.mockRestore();
     });
 
@@ -860,13 +839,11 @@ describe('DeepSeekClient', () => {
       });
 
       // Should route to flash + thinking with tools
-      expect(mockCreate).toHaveBeenCalledWith(
-        expect.objectContaining({
+      expect(mockCreate.mock.lastCall![0]).toMatchObject({
           model: 'deepseek-flash',
           thinking: { type: 'enabled' },
           tools: expect.any(Array),
-        })
-      );
+        });
       expect(response.tool_calls).toHaveLength(1);
       expect(response.tool_calls![0].function.name).toBe('get_weather');
       mockError.mockRestore();
@@ -892,13 +869,11 @@ describe('DeepSeekClient', () => {
       });
 
       // chat alias -> flash, non-thinking (explicit disabled to override API default)
-      expect(mockCreate).toHaveBeenCalledWith(
-        expect.objectContaining({
+      expect(mockCreate.mock.lastCall![0]).toMatchObject({
           model: 'deepseek-flash',
           temperature: 1.0,
           thinking: { type: 'disabled' },
-        })
-      );
+        });
       mockError.mockRestore();
     });
 
@@ -948,12 +923,10 @@ describe('DeepSeekClient', () => {
         messages: [{ role: 'user', content: 'Hi' }],
       });
 
-      expect(mockCreate).toHaveBeenCalledWith(
-        expect.objectContaining({
+      expect(mockCreate.mock.lastCall![0]).toMatchObject({
           model: 'deepseek-v4-pro',
           thinking: { type: 'disabled' },
-        })
-      );
+        });
     });
 
     it('should enable thinking on v4-pro when requested with reasoning_effort', async () => {
@@ -976,13 +949,11 @@ describe('DeepSeekClient', () => {
         reasoning_effort: 'max',
       });
 
-      expect(mockCreate).toHaveBeenCalledWith(
-        expect.objectContaining({
+      expect(mockCreate.mock.lastCall![0]).toMatchObject({
           model: 'deepseek-v4-pro',
           thinking: { type: 'enabled' },
           reasoning_effort: 'max',
-        })
-      );
+        });
     });
   });
 
@@ -1088,7 +1059,7 @@ describe('DeepSeekClient', () => {
 
     it('should fall back to the alternate model on a retryable error', async () => {
       mockFimCreate
-        .mockRejectedValueOnce(new Error('429 rate limit'))
+        .mockRejectedValueOnce(httpError(429, 'rate limit'))
         .mockResolvedValueOnce(rawFim('fallback text', 'deepseek-v4-pro'));
 
       const client = new DeepSeekClient();
@@ -1104,11 +1075,11 @@ describe('DeepSeekClient', () => {
     });
 
     it('should throw when both primary and fallback fail', async () => {
-      mockFimCreate.mockRejectedValue(new Error('503 service unavailable'));
+      mockFimCreate.mockRejectedValue(httpError(503, 'service unavailable'));
       const client = new DeepSeekClient();
       await expect(
         client.createFimCompletion({ model: 'deepseek-v4-flash', prompt: 'x' })
-      ).rejects.toThrow(/All models failed \(FIM\)/);
+      ).rejects.toThrow(/All models failed \(DeepSeek FIM API\)/);
     });
   });
 });

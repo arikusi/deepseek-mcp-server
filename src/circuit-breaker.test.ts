@@ -8,7 +8,7 @@ describe('CircuitBreaker', () => {
       const cb = new CircuitBreaker(3, 1000);
       const result = await cb.execute(() => Promise.resolve('ok'));
       expect(result).toBe('ok');
-      expect(cb.getStatus().state).toBe('CLOSED');
+      expect(cb.getState()).toBe('CLOSED');
     });
 
     it('should track failures without opening below threshold', async () => {
@@ -18,8 +18,7 @@ describe('CircuitBreaker', () => {
           cb.execute(() => Promise.reject(new Error('fail')))
         ).rejects.toThrow('fail');
       }
-      expect(cb.getStatus().state).toBe('CLOSED');
-      expect(cb.getStatus().failureCount).toBe(2);
+      expect(cb.getState()).toBe('CLOSED');
     });
 
     it('should open after reaching failure threshold', async () => {
@@ -29,7 +28,7 @@ describe('CircuitBreaker', () => {
           cb.execute(() => Promise.reject(new Error('fail')))
         ).rejects.toThrow('fail');
       }
-      expect(cb.getStatus().state).toBe('OPEN');
+      expect(cb.getState()).toBe('OPEN');
     });
 
     it('should reset failure count on success', async () => {
@@ -37,10 +36,12 @@ describe('CircuitBreaker', () => {
       // 2 failures
       await expect(cb.execute(() => Promise.reject(new Error('fail')))).rejects.toThrow();
       await expect(cb.execute(() => Promise.reject(new Error('fail')))).rejects.toThrow();
-      expect(cb.getStatus().failureCount).toBe(2);
       // 1 success resets
       await cb.execute(() => Promise.resolve('ok'));
-      expect(cb.getStatus().failureCount).toBe(0);
+      // so two more do not open it
+      await expect(cb.execute(() => Promise.reject(new Error('fail')))).rejects.toThrow();
+      await expect(cb.execute(() => Promise.reject(new Error('fail')))).rejects.toThrow();
+      expect(cb.getState()).toBe('CLOSED');
     });
   });
 
@@ -48,20 +49,20 @@ describe('CircuitBreaker', () => {
     it('should reject immediately when open', async () => {
       const cb = new CircuitBreaker(1, 60000);
       await expect(cb.execute(() => Promise.reject(new Error('fail')))).rejects.toThrow();
-      expect(cb.getStatus().state).toBe('OPEN');
+      expect(cb.getState()).toBe('OPEN');
       await expect(
         cb.execute(() => Promise.resolve('should not run'))
       ).rejects.toThrow(CircuitBreakerOpenError);
     });
 
-    it('should transition to HALF_OPEN after timeout', async () => {
+    it('should let a request through again after the timeout', async () => {
       const cb = new CircuitBreaker(1, 100);
       await expect(cb.execute(() => Promise.reject(new Error('fail')))).rejects.toThrow();
-      expect(cb.getStatus().state).toBe('OPEN');
+      expect(cb.getState()).toBe('OPEN');
 
       // Wait for timeout
       await new Promise((r) => setTimeout(r, 150));
-      expect(cb.getStatus().state).toBe('HALF_OPEN');
+      await expect(cb.execute(() => Promise.resolve('back'))).resolves.toBe('back');
     });
   });
 
@@ -74,8 +75,7 @@ describe('CircuitBreaker', () => {
       // Probe succeeds
       const result = await cb.execute(() => Promise.resolve('recovered'));
       expect(result).toBe('recovered');
-      expect(cb.getStatus().state).toBe('CLOSED');
-      expect(cb.getStatus().failureCount).toBe(0);
+      expect(cb.getState()).toBe('CLOSED');
     });
 
     it('should re-open on failed probe', async () => {
@@ -87,20 +87,39 @@ describe('CircuitBreaker', () => {
       await expect(
         cb.execute(() => Promise.reject(new Error('still failing')))
       ).rejects.toThrow('still failing');
-      expect(cb.getStatus().state).toBe('OPEN');
+      expect(cb.getState()).toBe('OPEN');
     });
   });
 
-  describe('reset', () => {
-    it('should reset to CLOSED state', async () => {
-      const cb = new CircuitBreaker(1, 60000);
-      await expect(cb.execute(() => Promise.reject(new Error('fail')))).rejects.toThrow();
-      expect(cb.getStatus().state).toBe('OPEN');
+  describe('errors that do not count', () => {
+    const fail = () => Promise.reject(new Error('bad request'));
+    const never = () => false;
 
-      cb.reset();
-      expect(cb.getStatus().state).toBe('CLOSED');
-      expect(cb.getStatus().failureCount).toBe(0);
+    it('should stay closed however many there are', async () => {
+      const cb = new CircuitBreaker(2, 60000);
+      for (let i = 0; i < 5; i++) await expect(cb.execute(fail, never)).rejects.toThrow();
+      expect(cb.getState()).toBe('CLOSED');
     });
+
+    it('should free the half-open probe for the next request', async () => {
+      const cb = new CircuitBreaker(1, 10);
+      await expect(cb.execute(fail)).rejects.toThrow();
+      await new Promise((r) => setTimeout(r, 20));
+      await expect(cb.execute(fail, never)).rejects.toThrow('bad request');
+      await expect(cb.execute(() => Promise.resolve('ok'))).resolves.toBe('ok');
+      expect(cb.getState()).toBe('CLOSED');
+    });
+  });
+
+  it('should allow only one probe at a time while half-open', async () => {
+    const cb = new CircuitBreaker(1, 10);
+    await expect(cb.execute(() => Promise.reject(new Error('fail')))).rejects.toThrow();
+    await new Promise((r) => setTimeout(r, 20));
+    let finish!: (value: string) => void;
+    const probe = cb.execute(() => new Promise<string>((resolve) => (finish = resolve)));
+    await expect(cb.execute(() => Promise.resolve('second'))).rejects.toThrow(/probe/);
+    finish('ok');
+    await expect(probe).resolves.toBe('ok');
   });
 
   describe('execute passthrough', () => {

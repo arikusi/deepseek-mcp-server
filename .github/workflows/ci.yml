@@ -2,9 +2,17 @@ name: CI
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main]
   pull_request:
-    branches: [main, develop]
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request makes the run for the old one pointless
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -13,6 +21,8 @@ jobs:
 
     strategy:
       matrix:
+        # The job names are required checks on main: when the matrix changes, the
+        # branch protection has to change with it or nothing can be merged.
         os: [ubuntu-latest, windows-latest, macos-latest]
         node-version: [22.x, 24.x, 26.x]
 
@@ -38,32 +48,10 @@ jobs:
       - name: Run tests
         run: npm test
 
-      - name: Check dist exists
-        run: |
-          test -f dist/index.js || exit 1
-          test -f dist/server.js || exit 1
-          test -f dist/deepseek-client.js || exit 1
-          test -f dist/types.js || exit 1
-          test -f dist/config.js || exit 1
-          test -f dist/cost.js || exit 1
-          test -f dist/schemas.js || exit 1
-          test -f dist/errors.js || exit 1
-          test -f dist/circuit-breaker.js || exit 1
-          test -f dist/session.js || exit 1
-          test -f dist/usage-tracker.js || exit 1
-          test -f dist/tools/deepseek-chat.js || exit 1
-          test -f dist/tools/deepseek-sessions.js || exit 1
-          test -f dist/tools/index.js || exit 1
-          test -f dist/resources/models.js || exit 1
-          test -f dist/resources/config.js || exit 1
-          test -f dist/resources/usage.js || exit 1
-          test -f dist/resources/index.js || exit 1
-          test -f dist/prompts/core.js || exit 1
-          test -f dist/prompts/advanced.js || exit 1
-          test -f dist/prompts/function-calling.js || exit 1
-          test -f dist/prompts/index.js || exit 1
-          test -f dist/transport-http.js || exit 1
-        shell: bash
+      # Starts the built server the way users do, over stdio and HTTP, and
+      # checks the tool list, exit codes and a clean shutdown
+      - name: Smoke-test the build
+        run: node scripts/smoke.mjs
 
   coverage:
     name: Coverage Report
@@ -130,10 +118,9 @@ jobs:
     name: Worker Build Check
     runs-on: ubuntu-latest
 
-    # The Cloudflare Worker is a separate npm project that nothing else in this
-    # workflow touches, and Workers Builds deploys it to production on every
-    # merge to main. Without this job a worker regression reaches production
-    # with no repo-side gate at all.
+    # The Cloudflare Worker has its own packages but shares code with src, and
+    # Workers Builds deploys it to production on every merge to main. Its tests
+    # run with the others; this makes sure it still compiles and bundles.
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -158,3 +145,20 @@ jobs:
         working-directory: worker
         env:
           WRANGLER_SEND_METRICS: 'false'
+
+  audit:
+    name: Dependency Audit
+    runs-on: ubuntu-latest
+
+    # Not a required check: an advisory published overnight should be seen, but
+    # should not stop an unrelated fix. Only what users install is looked at.
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Audit the npm package
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Audit the worker
+        run: npm audit --omit=dev --audit-level=high
+        working-directory: worker

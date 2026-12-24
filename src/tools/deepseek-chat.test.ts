@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { httpError } from '../testing/openai-mock.js';
 import { loadConfig, resetConfig } from '../config.js';
 import { SessionStore } from '../session.js';
 import { registerChatTool } from './deepseek-chat.js';
@@ -7,15 +8,10 @@ const { mockCreate } = vi.hoisted(() => ({
   mockCreate: vi.fn(),
 }));
 
-vi.mock('openai', () => ({
-  default: class MockOpenAI {
-    chat = {
-      completions: {
-        create: mockCreate,
-      },
-    };
-  },
-}));
+vi.mock('openai', async (importOriginal) => {
+  const { mockOpenAI } = await import('../testing/openai-mock.js');
+  return mockOpenAI(await importOriginal(), { chat: mockCreate });
+});
 
 function createMockServer() {
   const tools = new Map<string, { config: unknown; handler: Function }>();
@@ -252,11 +248,9 @@ describe('tools/deepseek-chat', () => {
     });
 
     expect(result.content[0].text).toContain('Thought result');
-    expect(mockCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
+    expect(mockCreate.mock.lastCall![0]).toMatchObject({
         thinking: { type: 'enabled' },
-      })
-    );
+      });
   });
 
   it('should pass json_mode as response_format to client', async () => {
@@ -283,11 +277,9 @@ describe('tools/deepseek-chat', () => {
     });
 
     expect(result.content[0].text).toContain('{"key":"value"}');
-    expect(mockCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
+    expect(mockCreate.mock.lastCall![0]).toMatchObject({
         response_format: { type: 'json_object' },
-      })
-    );
+      });
   });
 
   it('should reject multimodal content when ENABLE_MULTIMODAL is false', async () => {
@@ -607,7 +599,7 @@ describe('tools/deepseek-chat', () => {
     let call = 0;
     mockCreate.mockImplementation(() => {
       call++;
-      if (call === 1) return Promise.reject(new Error('429 rate limit'));
+      if (call === 1) return Promise.reject(httpError(429, 'rate limit'));
       return Promise.resolve({
         choices: [
           { message: { content: 'from backup', tool_calls: undefined }, finish_reason: 'stop' },
@@ -675,9 +667,7 @@ describe('tools/deepseek-chat', () => {
       confidence: 0.9,
     });
     // response_schema implies JSON output even though json_mode was not set
-    expect(mockCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ response_format: { type: 'json_object' } })
-    );
+    expect(mockCreate.mock.lastCall![0]).toMatchObject({ response_format: { type: 'json_object' } });
     expect(mockCreate).toHaveBeenCalledTimes(1);
   });
 

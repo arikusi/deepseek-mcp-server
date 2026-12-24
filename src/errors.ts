@@ -49,40 +49,6 @@ export class ApiError extends BaseError {
 }
 
 /**
- * Rate limit error (429)
- */
-export class RateLimitError extends ApiError {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, { ...options, statusCode: 429, retryable: true });
-  }
-}
-
-/**
- * Authentication error (401)
- */
-export class AuthenticationError extends ApiError {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, { ...options, statusCode: 401, retryable: false });
-  }
-}
-
-/**
- * Input validation error
- */
-export class ValidationError extends BaseError {
-  public readonly zodErrors?: Array<{ path: string; message: string }>;
-
-  constructor(
-    message: string,
-    zodErrors?: Array<{ path: string; message: string }>,
-    options?: ErrorOptions
-  ) {
-    super(message, options);
-    this.zodErrors = zodErrors;
-  }
-}
-
-/**
  * All fallback models exhausted
  */
 export class FallbackExhaustedError extends ApiError {
@@ -104,17 +70,5 @@ export class FallbackExhaustedError extends ApiError {
 export class CircuitBreakerOpenError extends BaseError {
   constructor(message: string = 'Circuit breaker is open — requests are being rejected', options?: ErrorOptions) {
     super(message, options);
-  }
-}
-
-/**
- * Network/connection error
- */
-export class ConnectionError extends BaseError {
-  public readonly retryable: boolean;
-
-  constructor(message: string, options?: ErrorOptions & { retryable?: boolean }) {
-    super(message, options);
-    this.retryable = options?.retryable ?? true;
   }
 }

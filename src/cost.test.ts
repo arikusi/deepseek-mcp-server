@@ -4,7 +4,6 @@ import {
   formatCost,
   MODEL_PRICING,
   DEFAULT_PRICING,
-  getPricing,
   getPricingTier,
   getTieredPricing,
 } from './cost.js';
@@ -35,8 +34,12 @@ describe('cost', () => {
 
     it('prices the legacy names as deepseek-flash', () => {
       for (const legacy of ['deepseek-v4-flash', 'deepseek-chat', 'deepseek-reasoner']) {
-        expect(MODEL_PRICING[legacy]).toBe(MODEL_PRICING['deepseek-flash']);
+        expect(getTieredPricing(legacy)).toBe(MODEL_PRICING['deepseek-flash']);
       }
+    });
+
+    it('recognises versioned Pro names', () => {
+      expect(getTieredPricing('deepseek-v4-pro-0813')).toBe(MODEL_PRICING['deepseek-v4-pro']);
     });
 
     it('defaults to flash pricing', () => {
@@ -69,22 +72,20 @@ describe('cost', () => {
       expect(getPricingTier(new Date('2026-10-25T07:00:00Z'))).toBe('off-peak');
     });
 
+    it('bills Chinese public holidays off-peak, and the next working day as usual', () => {
+      expect(getPricingTier(new Date('2027-01-01T02:00:00Z'))).toBe('off-peak'); // Friday
+      expect(getPricingTier(new Date('2027-10-05T07:00:00Z'))).toBe('off-peak'); // Tuesday
+      expect(getPricingTier(new Date('2027-01-04T02:00:00Z'))).toBe('peak'); // Monday
+    });
+
     it('reads the clock when no instant is given', () => {
       expect(['peak', 'off-peak']).toContain(getPricingTier());
     });
   });
 
-  describe('getPricing', () => {
-    it('returns the tier that applies at the given instant', () => {
-      expect(getPricing('deepseek-v4-pro', OFF_PEAK)).toBe(MODEL_PRICING['deepseek-v4-pro']['off-peak']);
-      expect(getPricing('deepseek-v4-pro', PEAK)).toBe(MODEL_PRICING['deepseek-v4-pro'].peak);
-    });
-
-    it('falls back to flash pricing for unknown or missing models', () => {
-      expect(getPricing('some-future-model', OFF_PEAK)).toBe(DEFAULT_PRICING['off-peak']);
-      expect(getPricing(undefined, PEAK)).toBe(DEFAULT_PRICING.peak);
-      expect(getTieredPricing('some-future-model')).toBe(DEFAULT_PRICING);
-    });
+  it('prices unknown and missing models as flash', () => {
+    expect(getTieredPricing('some-future-model')).toBe(DEFAULT_PRICING);
+    expect(getTieredPricing(undefined)).toBe(DEFAULT_PRICING);
   });
 
   describe('calculateCost', () => {
@@ -173,12 +174,12 @@ describe('cost', () => {
   describe('formatCost', () => {
     it('names the billing tier when the breakdown carries one', () => {
       expect(formatCost({ inputCost: 0, outputCost: 0.5, totalCost: 0.5, tier: 'peak' })).toBe('$0.50 at peak rates');
-      expect(formatCost({ inputCost: 0, outputCost: 0.001, totalCost: 0.001, tier: 'off-peak' })).toBe('$0.0010 at off-peak rates');
+      expect(formatCost({ inputCost: 0, outputCost: 0.001, totalCost: 0.001, tier: 'off-peak' })).toBe('$0.001000 at off-peak rates');
     });
 
-    it('should format small values with 4 decimal places', () => {
-      expect(formatCost({ inputCost: 0, outputCost: 0.001, totalCost: 0.001 })).toBe('$0.0010');
-      expect(formatCost({ inputCost: 0, outputCost: 0.0001, totalCost: 0.0001 })).toBe('$0.0001');
+    it('should format small values with 6 decimal places', () => {
+      expect(formatCost({ inputCost: 0, outputCost: 0.001, totalCost: 0.001 })).toBe('$0.001000');
+      expect(formatCost({ inputCost: 0, outputCost: 0.0001, totalCost: 0.0001 })).toBe('$0.000100');
     });
 
     it('should format large values with 2 decimal places', () => {
@@ -187,15 +188,15 @@ describe('cost', () => {
     });
 
     it('should format zero as small value', () => {
-      expect(formatCost({ inputCost: 0, outputCost: 0, totalCost: 0 })).toBe('$0.0000');
+      expect(formatCost({ inputCost: 0, outputCost: 0, totalCost: 0 })).toBe('$0.000000');
     });
 
     it('should format boundary value (0.01) with 2 decimals', () => {
       expect(formatCost({ inputCost: 0, outputCost: 0.01, totalCost: 0.01 })).toBe('$0.01');
     });
 
-    it('should format values just below boundary with 4 decimals', () => {
-      expect(formatCost({ inputCost: 0, outputCost: 0.0099, totalCost: 0.0099 })).toBe('$0.0099');
+    it('should format values just below boundary with 6 decimals', () => {
+      expect(formatCost({ inputCost: 0, outputCost: 0.0099, totalCost: 0.0099 })).toBe('$0.009900');
     });
 
     it('should show cache savings when available', () => {

@@ -3,10 +3,6 @@ import {
   BaseError,
   ConfigError,
   ApiError,
-  RateLimitError,
-  AuthenticationError,
-  ValidationError,
-  ConnectionError,
 } from './errors.js';
 
 describe('errors', () => {
@@ -73,67 +69,6 @@ describe('errors', () => {
       const cause = new Error('network');
       const error = new ApiError('API failed', { cause });
       expect(error.cause).toBe(cause);
-    });
-  });
-
-  describe('RateLimitError', () => {
-    it('should set statusCode 429 and retryable true', () => {
-      const error = new RateLimitError('Too many requests');
-      expect(error.statusCode).toBe(429);
-      expect(error.retryable).toBe(true);
-      expect(error.name).toBe('RateLimitError');
-    });
-
-    it('should be instanceof ApiError', () => {
-      const error = new RateLimitError('rate limit');
-      expect(error).toBeInstanceOf(ApiError);
-      expect(error).toBeInstanceOf(BaseError);
-    });
-  });
-
-  describe('AuthenticationError', () => {
-    it('should set statusCode 401 and retryable false', () => {
-      const error = new AuthenticationError('Invalid key');
-      expect(error.statusCode).toBe(401);
-      expect(error.retryable).toBe(false);
-      expect(error.name).toBe('AuthenticationError');
-    });
-
-    it('should be instanceof ApiError', () => {
-      const error = new AuthenticationError('auth');
-      expect(error).toBeInstanceOf(ApiError);
-    });
-  });
-
-  describe('ValidationError', () => {
-    it('should store zodErrors', () => {
-      const zodErrors = [{ path: 'messages', message: 'Required' }];
-      const error = new ValidationError('Invalid input', zodErrors);
-      expect(error.zodErrors).toEqual(zodErrors);
-      expect(error.name).toBe('ValidationError');
-    });
-
-    it('should handle undefined zodErrors', () => {
-      const error = new ValidationError('Invalid input');
-      expect(error.zodErrors).toBeUndefined();
-    });
-  });
-
-  describe('ConnectionError', () => {
-    it('should default retryable to true', () => {
-      const error = new ConnectionError('Connection lost');
-      expect(error.retryable).toBe(true);
-      expect(error.name).toBe('ConnectionError');
-    });
-
-    it('should allow retryable override', () => {
-      const error = new ConnectionError('DNS failed', { retryable: false });
-      expect(error.retryable).toBe(false);
-    });
-
-    it('should be instanceof BaseError', () => {
-      const error = new ConnectionError('timeout');
-      expect(error).toBeInstanceOf(BaseError);
     });
   });
 });

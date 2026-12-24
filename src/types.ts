@@ -3,19 +3,9 @@
  * Type definitions for DeepSeek API integration with Model Context Protocol
  */
 
-/**
- * Supported DeepSeek models.
- * deepseek-flash / deepseek-v4-pro are the current API models.
- * deepseek-v4-flash, deepseek-chat and deepseek-reasoner are legacy names. The
- * API still accepts them but serves them with deepseek-flash, so they are
- * translated before the request is sent.
- */
-export type DeepSeekModel =
-  | 'deepseek-flash'
-  | 'deepseek-v4-pro'
-  | 'deepseek-v4-flash'
-  | 'deepseek-chat'
-  | 'deepseek-reasoner';
+import type { DeepSeekModel } from './models.js';
+
+export type { DeepSeekModel };
 
 /**
  * Message role in conversation
@@ -56,6 +46,8 @@ export interface ChatMessage {
   content: string | ContentPart[];
   tool_call_id?: string;
   tool_calls?: ToolCall[];
+  /** Reasoning of an earlier assistant turn, sent back when tools are in play */
+  reasoning_content?: string;
 }
 
 /**
@@ -113,6 +105,15 @@ export interface ToolCall {
 
 // ─── Request/Response Types ─────────────────────────────────────
 
+/** Token counts as DeepSeek reports them */
+export interface TokenUsage {
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  prompt_cache_hit_tokens?: number;
+  prompt_cache_miss_tokens?: number;
+}
+
 /**
  * Parameters for chat completion request
  */
@@ -121,10 +122,6 @@ export interface ChatCompletionParams {
   messages: ChatMessage[];
   temperature?: number;
   max_tokens?: number;
-  top_p?: number;
-  frequency_penalty?: number;
-  presence_penalty?: number;
-  stop?: string | string[];
   tools?: ToolDefinition[];
   tool_choice?: ToolChoice;
   thinking?: { type: 'enabled' | 'disabled' };
@@ -139,48 +136,9 @@ export interface ChatCompletionResponse {
   content: string;
   reasoning_content?: string;
   model: string;
-  usage: {
-    prompt_tokens: number;
-    completion_tokens: number;
-    total_tokens: number;
-    prompt_cache_hit_tokens?: number;
-    prompt_cache_miss_tokens?: number;
-  };
+  usage: TokenUsage;
   finish_reason: string;
   tool_calls?: ToolCall[];
-}
-
-/**
- * Tool input schema for deepseek_chat tool
- */
-export interface DeepSeekChatInput {
-  messages: Array<{
-    role: string;
-    content: string | ContentPart[];
-    tool_call_id?: string;
-  }>;
-  model?: DeepSeekModel;
-  temperature?: number;
-  max_tokens?: number;
-  stream?: boolean;
-  tools?: Array<{
-    type: 'function';
-    function: {
-      name: string;
-      description?: string;
-      parameters?: Record<string, unknown>;
-      strict?: boolean;
-    };
-  }>;
-  tool_choice?:
-    | 'auto'
-    | 'none'
-    | 'required'
-    | { type: 'function'; function: { name: string } };
-  thinking?: { type: 'enabled' | 'disabled' };
-  reasoning_effort?: 'low' | 'high' | 'max';
-  json_mode?: boolean;
-  response_schema?: Record<string, unknown>;
 }
 
 // ─── FIM (Fill-in-the-Middle) Types ────────────────────────────
@@ -206,13 +164,7 @@ export interface FimCompletionParams {
 export interface FimCompletionResponse {
   text: string;
   model: string;
-  usage: {
-    prompt_tokens: number;
-    completion_tokens: number;
-    total_tokens: number;
-    prompt_cache_hit_tokens?: number;
-    prompt_cache_miss_tokens?: number;
-  };
+  usage: TokenUsage;
   finish_reason: string;
 }
 
@@ -228,66 +180,10 @@ export interface DeepSeekRawCompletionResponse {
     finish_reason: string | null;
     index: number;
   }>;
-  usage?: {
-    prompt_tokens: number;
-    completion_tokens: number;
-    total_tokens: number;
-    prompt_cache_hit_tokens?: number;
-    prompt_cache_miss_tokens?: number;
-  };
+  usage?: TokenUsage | null;
 }
 
-/**
- * Error response structure
- */
-export interface DeepSeekError {
-  error: {
-    message: string;
-    type: string;
-    code: string;
-  };
-}
-
-// ─── OpenAI SDK Extension Types (DeepSeek-specific) ────────────
-
-/**
- * DeepSeek chat completion message (extends OpenAI with reasoning_content)
- */
-export interface DeepSeekChatCompletionMessage {
-  content: string | null;
-  role: 'assistant';
-  tool_calls?: Array<{
-    id: string;
-    type: 'function';
-    function: { name: string; arguments: string };
-  }>;
-  reasoning_content?: string;
-}
-
-/**
- * DeepSeek chat completion choice
- */
-export interface DeepSeekChatCompletionChoice {
-  message: DeepSeekChatCompletionMessage;
-  finish_reason: string;
-  index: number;
-}
-
-/**
- * DeepSeek chat completion response (extends OpenAI response)
- */
-export interface DeepSeekRawResponse {
-  id: string;
-  choices: DeepSeekChatCompletionChoice[];
-  model: string;
-  usage?: {
-    prompt_tokens: number;
-    completion_tokens: number;
-    total_tokens: number;
-    prompt_cache_hit_tokens?: number;
-    prompt_cache_miss_tokens?: number;
-  };
-}
+// ─── Stream Types ──────────────────────────────────────────────
 
 /**
  * DeepSeek stream delta
@@ -312,13 +208,7 @@ export interface DeepSeekStreamChunk {
     finish_reason: string | null;
   }>;
   model: string;
-  usage?: {
-    prompt_tokens: number;
-    completion_tokens: number;
-    total_tokens: number;
-    prompt_cache_hit_tokens?: number;
-    prompt_cache_miss_tokens?: number;
-  };
+  usage?: TokenUsage | null;
 }
 
 // ─── Session Types ─────────────────────────────────────────────
@@ -345,22 +235,6 @@ export interface SessionInfo {
   lastAccessedAt: number;
   totalCost: number;
   requestCount: number;
-}
-
-// ─── Circuit Breaker Types ─────────────────────────────────────
-
-/**
- * Circuit breaker states
- */
-export type CircuitBreakerState = 'CLOSED' | 'OPEN' | 'HALF_OPEN';
-
-/**
- * Circuit breaker status info
- */
-export interface CircuitBreakerStatus {
-  state: CircuitBreakerState;
-  failureCount: number;
-  lastFailureTime: number;
 }
 
 // ─── Usage Tracking Types ──────────────────────────────────────
@@ -404,21 +278,7 @@ export interface EffectiveRequest {
   temperature?: number;
 }
 
-// ─── Type Guards ───────────────────────────────────────────────
-
-/**
- * Check if a message has reasoning_content (DeepSeek Reasoner)
- */
-export function hasReasoningContent(
-  message: unknown
-): message is { reasoning_content: string } {
-  return (
-    typeof message === 'object' &&
-    message !== null &&
-    'reasoning_content' in message &&
-    typeof (message as Record<string, unknown>).reasoning_content === 'string'
-  );
-}
+// ─── Helpers ───────────────────────────────────────────────────
 
 /**
  * Extract error message from unknown error

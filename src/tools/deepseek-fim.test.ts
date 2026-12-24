@@ -6,18 +6,10 @@ const { mockCompletionsCreate } = vi.hoisted(() => ({
   mockCompletionsCreate: vi.fn(),
 }));
 
-vi.mock('openai', () => ({
-  default: class MockOpenAI {
-    chat = {
-      completions: {
-        create: vi.fn(),
-      },
-    };
-    completions = {
-      create: mockCompletionsCreate,
-    };
-  },
-}));
+vi.mock('openai', async (importOriginal) => {
+  const { mockOpenAI } = await import('../testing/openai-mock.js');
+  return mockOpenAI(await importOriginal(), { fim: mockCompletionsCreate });
+});
 
 function createMockServer() {
   const tools = new Map<string, { config: unknown; handler: Function }>();

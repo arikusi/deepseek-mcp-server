@@ -10,8 +10,8 @@
  *
  * This module deterministically recovers the JSON value without a second API
  * call (preserving temp=0 reproducibility): it tries the raw string, then a
- * de-fenced version, then the first balanced {...} / [...] slice. The result is
- * a clean JSON string the consumer can parse directly.
+ * de-fenced version, then the balanced {...} / [...] slices inside the text. The
+ * result is a clean JSON string the consumer can parse directly.
  */
 
 export interface JsonExtractResult {
@@ -30,19 +30,20 @@ export interface JsonExtractResult {
  * Returns the input unchanged if it is not fenced.
  */
 function stripCodeFence(s: string): string {
-  const match = s.match(/^```[^\n]*\n?([\s\S]*?)\n?```$/);
-  return match ? match[1].trim() : s;
+  if (s.length < 6 || !s.startsWith('```') || !s.endsWith('```')) return s;
+  const lineEnd = s.indexOf('\n');
+  // Only a language name may share the line with the fence. If the JSON starts
+  // there, dropping the line would drop a part of it.
+  if (lineEnd === -1 || !/^\w*\s*$/.test(s.slice(3, lineEnd))) return s;
+  return s.slice(lineEnd + 1, -3).trim();
 }
 
 /**
- * Return the first balanced {...} or [...] slice in `s`, respecting string
- * literals and escapes so braces inside strings don't skew the depth count.
- * Returns null when no balanced value is found.
+ * Return the balanced {...} or [...] slice that opens at `start`, respecting
+ * string literals and escapes so braces inside strings don't skew the depth
+ * count. Returns null when it never closes.
  */
-function findBalanced(s: string): string | null {
-  const start = s.search(/[{[]/);
-  if (start === -1) return null;
-
+function sliceBalanced(s: string, start: number): string | null {
   const open = s[start];
   const close = open === '{' ? '}' : ']';
   let depth = 0;
@@ -73,33 +74,49 @@ function findBalanced(s: string): string | null {
 }
 
 /**
+ * Find the JSON value embedded in prose. Prose has brackets of its own ("as
+ * noted in [1]"), so the longest slice that parses wins, not the first. It never
+ * looks inside a slice: a fragment of a broken or cut-off object is not the
+ * answer, and reporting it as one would hide the failure.
+ */
+function findEmbeddedJson(s: string): { text: string; value: unknown } | null {
+  let best: { text: string; value: unknown } | null = null;
+  const bracket = /[{[]/g;
+  for (let match = bracket.exec(s); match; match = bracket.exec(s)) {
+    const text = sliceBalanced(s, match.index);
+    if (text === null) break;
+    bracket.lastIndex = match.index + text.length;
+    if (best && text.length <= best.text.length) continue;
+    try {
+      best = { text, value: JSON.parse(text) };
+    } catch {
+      // Brackets in prose, keep looking after them
+    }
+  }
+  return best;
+}
+
+/**
  * Recover a JSON value from raw model content produced under json_mode.
  *
- * Tries, in order: the trimmed string, a de-fenced version, then the first
- * balanced object/array slice. The first candidate that JSON.parse accepts
- * wins. All-fail returns { ok: false } with the original raw text preserved.
+ * Tries, in order: the trimmed string, a de-fenced version, then whatever JSON
+ * is embedded in the text. All-fail returns { ok: false } with the original raw
+ * text preserved.
  */
 export function extractJson(raw: string): JsonExtractResult {
   const trimmed = raw.trim();
-
-  const candidates: string[] = [];
-  if (trimmed) candidates.push(trimmed);
+  if (!trimmed) return { ok: false, text: raw, error: 'empty content' };
 
   const defenced = stripCodeFence(trimmed);
-  if (defenced && defenced !== trimmed) candidates.push(defenced);
-
-  const balanced = findBalanced(defenced || trimmed);
-  if (balanced && !candidates.includes(balanced)) candidates.push(balanced);
-
-  let lastError = 'empty content';
-  for (const candidate of candidates) {
+  let error = '';
+  for (const candidate of new Set([trimmed, defenced])) {
     try {
-      const value = JSON.parse(candidate);
-      return { ok: true, text: candidate, value };
+      return { ok: true, text: candidate, value: JSON.parse(candidate) };
     } catch (err) {
-      lastError = err instanceof Error ? err.message : String(err);
+      error = err instanceof Error ? err.message : String(err);
     }
   }
 
-  return { ok: false, text: raw, error: lastError };
+  const embedded = findEmbeddedJson(trimmed);
+  return embedded ? { ok: true, ...embedded } : { ok: false, text: raw, error };
 }

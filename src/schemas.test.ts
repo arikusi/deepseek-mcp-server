@@ -1,66 +1,22 @@
 import { describe, it, expect } from 'vitest';
 import {
-  MessageSchema,
-  ChatInputSchema,
   ExtendedMessageSchema,
   ToolDefinitionSchema,
   ToolChoiceSchema,
   ChatInputWithToolsSchema,
-  FunctionDefinitionSchema,
   ThinkingSchema,
   ReasoningEffortSchema,
   ContentPartSchema,
   ContentSchema,
-  TextContentPartSchema,
-  ImageContentPartSchema,
   FimInputSchema,
-  FIM_MAX_TOKENS,
 } from './schemas.js';
+import { FIM_MAX_TOKENS } from './models.js';
 import { getTextContent } from './types.js';
 
 describe('schemas', () => {
-  describe('MessageSchema', () => {
-    it('should accept valid user message', () => {
-      const result = MessageSchema.safeParse({
-        role: 'user',
-        content: 'Hello',
-      });
-      expect(result.success).toBe(true);
-    });
-
-    it('should accept valid system message', () => {
-      const result = MessageSchema.safeParse({
-        role: 'system',
-        content: 'You are helpful',
-      });
-      expect(result.success).toBe(true);
-    });
-
-    it('should accept valid assistant message', () => {
-      const result = MessageSchema.safeParse({
-        role: 'assistant',
-        content: 'Hi there',
-      });
-      expect(result.success).toBe(true);
-    });
-
-    it('should reject invalid role', () => {
-      const result = MessageSchema.safeParse({
-        role: 'invalid',
-        content: 'Hello',
-      });
-      expect(result.success).toBe(false);
-    });
-
-    it('should reject missing content', () => {
-      const result = MessageSchema.safeParse({ role: 'user' });
-      expect(result.success).toBe(false);
-    });
-  });
-
-  describe('ChatInputSchema', () => {
+  describe('ChatInputWithToolsSchema basics', () => {
     it('should accept valid input with defaults', () => {
-      const result = ChatInputSchema.parse({
+      const result = ChatInputWithToolsSchema.parse({
         messages: [{ role: 'user', content: 'Hi' }],
       });
       expect(result.model).toBe('deepseek-flash');
@@ -68,7 +24,7 @@ describe('schemas', () => {
     });
 
     it('should accept all parameters', () => {
-      const result = ChatInputSchema.parse({
+      const result = ChatInputWithToolsSchema.parse({
         messages: [{ role: 'user', content: 'Hi' }],
         model: 'deepseek-reasoner',
         temperature: 0.5,
@@ -82,12 +38,12 @@ describe('schemas', () => {
     });
 
     it('should reject empty messages array', () => {
-      const result = ChatInputSchema.safeParse({ messages: [] });
+      const result = ChatInputWithToolsSchema.safeParse({ messages: [] });
       expect(result.success).toBe(false);
     });
 
     it('should reject temperature above 2', () => {
-      const result = ChatInputSchema.safeParse({
+      const result = ChatInputWithToolsSchema.safeParse({
         messages: [{ role: 'user', content: 'Hi' }],
         temperature: 3,
       });
@@ -95,7 +51,7 @@ describe('schemas', () => {
     });
 
     it('should reject temperature below 0', () => {
-      const result = ChatInputSchema.safeParse({
+      const result = ChatInputWithToolsSchema.safeParse({
         messages: [{ role: 'user', content: 'Hi' }],
         temperature: -1,
       });
@@ -103,7 +59,7 @@ describe('schemas', () => {
     });
 
     it('should reject max_tokens of 0', () => {
-      const result = ChatInputSchema.safeParse({
+      const result = ChatInputWithToolsSchema.safeParse({
         messages: [{ role: 'user', content: 'Hi' }],
         max_tokens: 0,
       });
@@ -111,31 +67,31 @@ describe('schemas', () => {
     });
 
     it('should reject invalid model', () => {
-      const result = ChatInputSchema.safeParse({
+      const result = ChatInputWithToolsSchema.safeParse({
         messages: [{ role: 'user', content: 'Hi' }],
         model: 'gpt-4',
       });
       expect(result.success).toBe(false);
     });
 
-    it('should accept max_tokens up to 384000', () => {
-      const result = ChatInputSchema.safeParse({
+    it('should accept max_tokens up to 393216', () => {
+      const result = ChatInputWithToolsSchema.safeParse({
         messages: [{ role: 'user', content: 'Hi' }],
-        max_tokens: 384000,
+        max_tokens: 393216,
       });
       expect(result.success).toBe(true);
     });
 
-    it('should reject max_tokens above 384000', () => {
-      const result = ChatInputSchema.safeParse({
+    it('should reject max_tokens above 393216', () => {
+      const result = ChatInputWithToolsSchema.safeParse({
         messages: [{ role: 'user', content: 'Hi' }],
-        max_tokens: 384001,
+        max_tokens: 393217,
       });
       expect(result.success).toBe(false);
     });
 
     it('should accept thinking parameter', () => {
-      const result = ChatInputSchema.safeParse({
+      const result = ChatInputWithToolsSchema.safeParse({
         messages: [{ role: 'user', content: 'Hi' }],
         thinking: { type: 'enabled' },
       });
@@ -143,7 +99,7 @@ describe('schemas', () => {
     });
 
     it('should accept json_mode parameter', () => {
-      const result = ChatInputSchema.safeParse({
+      const result = ChatInputWithToolsSchema.safeParse({
         messages: [{ role: 'user', content: 'Return JSON' }],
         json_mode: true,
       });
@@ -187,7 +143,7 @@ describe('schemas', () => {
 
   describe('ContentPartSchema', () => {
     it('should accept text content part', () => {
-      const result = TextContentPartSchema.safeParse({
+      const result = ContentPartSchema.safeParse({
         type: 'text',
         text: 'Hello',
       });
@@ -195,7 +151,7 @@ describe('schemas', () => {
     });
 
     it('should accept image content part', () => {
-      const result = ImageContentPartSchema.safeParse({
+      const result = ContentPartSchema.safeParse({
         type: 'image_url',
         image_url: { url: 'https://example.com/image.png' },
       });
@@ -203,7 +159,7 @@ describe('schemas', () => {
     });
 
     it('should accept image with detail parameter', () => {
-      const result = ImageContentPartSchema.safeParse({
+      const result = ContentPartSchema.safeParse({
         type: 'image_url',
         image_url: { url: 'https://example.com/image.png', detail: 'high' },
       });
@@ -211,7 +167,7 @@ describe('schemas', () => {
     });
 
     it('should reject invalid detail value', () => {
-      const result = ImageContentPartSchema.safeParse({
+      const result = ContentPartSchema.safeParse({
         type: 'image_url',
         image_url: { url: 'https://example.com/image.png', detail: 'ultra' },
       });
@@ -292,6 +248,18 @@ describe('schemas', () => {
   });
 
   describe('ExtendedMessageSchema', () => {
+    it('should keep tool_calls and reasoning_content of an assistant turn', () => {
+      const message = {
+        role: 'assistant',
+        content: null,
+        reasoning_content: 'I need the weather',
+        tool_calls: [
+          { id: 'call_1', type: 'function', function: { name: 'get_weather', arguments: '{}' } },
+        ],
+      };
+      expect(ExtendedMessageSchema.parse(message)).toEqual(message);
+    });
+
     it('should accept tool role with tool_call_id', () => {
       const result = ExtendedMessageSchema.safeParse({
         role: 'tool',
@@ -336,45 +304,6 @@ describe('schemas', () => {
         content: [{ type: 'text', text: 'Hello' }],
       });
       expect(result.success).toBe(true);
-    });
-  });
-
-  describe('FunctionDefinitionSchema', () => {
-    it('should accept minimal definition', () => {
-      const result = FunctionDefinitionSchema.safeParse({
-        name: 'test_fn',
-      });
-      expect(result.success).toBe(true);
-    });
-
-    it('should accept full definition', () => {
-      const result = FunctionDefinitionSchema.safeParse({
-        name: 'get_weather',
-        description: 'Get current weather',
-        parameters: {
-          type: 'object',
-          properties: {
-            location: { type: 'string' },
-          },
-          required: ['location'],
-        },
-        strict: true,
-      });
-      expect(result.success).toBe(true);
-    });
-
-    it('should reject empty name', () => {
-      const result = FunctionDefinitionSchema.safeParse({
-        name: '',
-      });
-      expect(result.success).toBe(false);
-    });
-
-    it('should reject missing name', () => {
-      const result = FunctionDefinitionSchema.safeParse({
-        description: 'test',
-      });
-      expect(result.success).toBe(false);
     });
   });
 

@@ -42,6 +42,7 @@ export function registerConfigResource(server: McpServer): void {
         circuitBreakerResetTimeout: config.circuitBreakerResetTimeout,
         maxSessionMessages: config.maxSessionMessages,
         enableMultimodal: config.enableMultimodal,
+        responseSchemaMaxRetries: config.responseSchemaMaxRetries,
       };
 
       return {

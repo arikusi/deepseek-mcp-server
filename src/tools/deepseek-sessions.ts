@@ -16,7 +16,7 @@ export function registerSessionsTool(server: McpServer, store: SessionStore): vo
       description:
         'Manage multi-turn conversation sessions. List active sessions, delete a specific session, or clear all sessions. ' +
         'Sessions store conversation history for use with the session_id parameter in deepseek_chat.',
-      inputSchema: {
+      inputSchema: z.object({
         action: z
           .enum(['list', 'clear', 'delete'])
           .describe(
@@ -26,11 +26,16 @@ export function registerSessionsTool(server: McpServer, store: SessionStore): vo
           .string()
           .optional()
           .describe('Session ID to delete (required when action is "delete")'),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
       },
     },
     async (input: { action: 'list' | 'clear' | 'delete'; session_id?: string }) => {
       try {
-
         switch (input.action) {
           case 'list': {
             const sessions = store.list();
