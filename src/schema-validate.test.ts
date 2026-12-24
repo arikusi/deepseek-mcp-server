@@ -66,7 +66,7 @@ describe('schema-validate/ReDoS guard', () => {
     expect(() =>
       validateAgainstSchema(BAD_INPUT, { type: 'string', pattern: EVIL })
     ).toThrow(InvalidSchemaError);
-    expect(performance.now() - t0).toBeLessThan(1000);
+    expect(performance.now() - t0).toBeLessThan(3000);
   });
 
   it('stops a Unicode pattern too, which pattern screening used to miss', () => {
@@ -74,7 +74,7 @@ describe('schema-validate/ReDoS guard', () => {
     expect(() =>
       validateAgainstSchema(BAD_INPUT, { type: 'string', pattern: '^(\\p{L}+)+$' })
     ).toThrow(/ReDoS/);
-    expect(performance.now() - t0).toBeLessThan(1000);
+    expect(performance.now() - t0).toBeLessThan(3000);
   });
 
   it('stops an unsafe pattern in nested schemas, $refs and patternProperties keys', () => {
@@ -125,6 +125,32 @@ describe('schema-validate/dialects and isolation', () => {
       prefixItems: [{ type: 'string' }],
     };
     expect(validateAgainstSchema([1], schema).valid).toBe(false);
+  });
+
+  it('notices newer keywords when no dialect is declared', () => {
+    expect(validateAgainstSchema([1], { prefixItems: [{ type: 'string' }] }).valid).toBe(false);
+    // The draft-07 way of saying it keeps working
+    expect(validateAgainstSchema([1], { items: [{ type: 'string' }] }).valid).toBe(false);
+  });
+
+  it('ignores $async, which would report every answer as valid', () => {
+    const schema = { $async: true, type: 'object', required: ['name'] };
+    expect(validateAgainstSchema({ wrong: 1 }, schema).valid).toBe(false);
+    expect(validateAgainstSchema({ name: 'x' }, schema).valid).toBe(true);
+  });
+
+  it('accepts a large schema without calling it a ReDoS', () => {
+    const properties = Object.fromEntries(
+      Array.from({ length: 1000 }, (_, i) => [`p${i}`, { type: 'object', properties: { a: { type: 'string' } } }])
+    );
+    expect(validateAgainstSchema({ p7: { a: 1 } }, { type: 'object', properties }).valid).toBe(false);
+  });
+
+  it('keeps the error short however much is wrong', () => {
+    const schema = { type: 'array', items: { type: 'number' } };
+    const { error } = validateAgainstSchema(Array(5000).fill('x'), schema);
+    expect(error!.length).toBeLessThan(2100);
+    expect(error).toContain('and 4980 more');
   });
 
   it('accepts a changed schema that kept its $id', () => {

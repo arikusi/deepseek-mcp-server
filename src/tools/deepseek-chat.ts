@@ -22,7 +22,7 @@ import {
   serverChatToolShape,
   type ChatToolInput,
 } from '../schemas.js';
-import type { SessionStore } from '../session.js';
+import { continueHistory, type SessionStore } from '../session.js';
 import { CHAT_TOOL, COMPLETION_ANNOTATIONS } from '../tool-info.js';
 import type { ChatMessage, TokenUsage } from '../types.js';
 import { getErrorMessage, getTextContent } from '../types.js';
@@ -170,9 +170,12 @@ export function registerChatTool(
         assertAllowed(input);
         // Fails on a bad schema before the API call is paid for
         if (input.response_schema) prepareSchema(input.response_schema);
-        return await runCancellable(extra, (options) =>
-          handleChat(input, client, sessionStore, options)
-        );
+        return await runCancellable(extra, (options) => {
+          const answer = () => handleChat(input, client, sessionStore, options);
+          return input.session_id
+            ? sessionStore.takeTurn(input.session_id, answer, options.signal)
+            : answer();
+        });
       } catch (error: unknown) {
         console.error('[DeepSeek MCP] Error:', getErrorMessage(error));
         return {
@@ -199,7 +202,7 @@ async function handleChat(
     content: message.content ?? '',
   }));
   const history = sessionId ? sessionStore.getMessages(sessionId) : [];
-  const messages = [...history, ...newMessages];
+  const messages = continueHistory(history, newMessages);
 
   if (wantJson && !messages.some((m) => /json/i.test(getTextContent(m.content)))) {
     console.error(

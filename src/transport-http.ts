@@ -10,7 +10,7 @@ import {
   hostHeaderValidation,
   localhostHostValidation,
 } from '@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js';
-import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
+import { CancelledNotificationSchema, isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
@@ -211,7 +211,17 @@ export function createHttpApp(
       return;
     }
 
-    await findTransport(req, res)?.handleRequest(req, res, req.body);
+    const transport = findTransport(req, res);
+    if (!transport) return;
+    await transport.handleRequest(req, res, req.body);
+
+    // A cancelled call gets no answer, and the SDK leaves its response open.
+    // That would keep the session alive and hold up a shutdown.
+    for (const message of [req.body].flat()) {
+      const cancelled = CancelledNotificationSchema.safeParse(message);
+      const id = cancelled.data?.params.requestId;
+      if (id !== undefined) transport.closeSSEStream(id);
+    }
   });
 
   // GET /mcp — SSE stream for existing session
@@ -252,7 +262,14 @@ export function createHttpApp(
 
 /** True for a bind address that reaches every interface. */
 export function isWildcardHost(host: string): boolean {
-  return host === '0.0.0.0' || host === '::';
+  try {
+    // URL parsing brings the many spellings, such as 0 or ::ffff:0.0.0.0, into one
+    const address = host.replace(/%.*$/, '');
+    const { hostname } = new URL(`http://${address.includes(':') ? `[${address}]` : address}`);
+    return ['0.0.0.0', '[::]', '[::ffff:0:0]'].includes(hostname);
+  } catch {
+    return false;
+  }
 }
 
 /**

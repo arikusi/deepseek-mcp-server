@@ -43,7 +43,8 @@ export class DeepSeekError extends Error {
 function errorMessage(body: string): string {
   let message = body;
   try {
-    message = JSON.parse(body).error?.message ?? body;
+    const reported = JSON.parse(body)?.error?.message;
+    if (typeof reported === 'string') message = reported;
   } catch {
     // Not JSON, e.g. a proxy's error page
   }

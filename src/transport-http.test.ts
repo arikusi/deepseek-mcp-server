@@ -155,6 +155,11 @@ describe('bind protection', () => {
   it('treats 0.0.0.0 and :: as wildcard binds, loopback as not', () => {
     expect(isWildcardHost('0.0.0.0')).toBe(true);
     expect(isWildcardHost('::')).toBe(true);
+    for (const spelling of ['0', '0.0', '::0', '0:0:0:0:0:0:0:0', '::ffff:0.0.0.0', '::%eth0']) {
+      expect(isWildcardHost(spelling), spelling).toBe(true);
+    }
+    expect(isWildcardHost('::1')).toBe(false);
+    expect(isWildcardHost('not a host')).toBe(false);
     expect(isWildcardHost('127.0.0.1')).toBe(false);
     expect(isWildcardHost('localhost')).toBe(false);
   });

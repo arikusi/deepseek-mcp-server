@@ -30,8 +30,12 @@ export interface JsonExtractResult {
  * Returns the input unchanged if it is not fenced.
  */
 function stripCodeFence(s: string): string {
-  const match = s.match(/^```[^\n]*\n?([\s\S]*?)\n?```$/);
-  return match ? match[1].trim() : s;
+  if (s.length < 6 || !s.startsWith('```') || !s.endsWith('```')) return s;
+  const lineEnd = s.indexOf('\n');
+  // Only a language name may share the line with the fence. If the JSON starts
+  // there, dropping the line would drop a part of it.
+  if (lineEnd === -1 || !/^\w*\s*$/.test(s.slice(3, lineEnd))) return s;
+  return s.slice(lineEnd + 1, -3).trim();
 }
 
 /**
@@ -113,6 +117,6 @@ export function extractJson(raw: string): JsonExtractResult {
     }
   }
 
-  const embedded = findEmbeddedJson(defenced);
+  const embedded = findEmbeddedJson(trimmed);
   return embedded ? { ok: true, ...embedded } : { ok: false, text: raw, error };
 }

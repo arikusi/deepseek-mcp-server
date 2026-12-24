@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHttpServerFactory, httpOptionsFrom } from './app.js';
 import { loadConfig, resetConfig } from './config.js';
 import { DeepSeekClient } from './deepseek-client.js';
-import { answer, FakeDeepSeek } from './testing/fake-deepseek.js';
+import { answer, FakeDeepSeek, startStream } from './testing/fake-deepseek.js';
 import { assertBindProtected, createHttpApp, HttpSessions } from './transport-http.js';
 
 const api = new FakeDeepSeek();
@@ -189,6 +189,22 @@ describe('requests that go wrong', () => {
       'read it all'
     );
   });
+});
+
+it('closes the response of a cancelled call, so it cannot hold up a shutdown', async () => {
+  await start();
+  const { client } = await connect();
+  api.reply((res) => startStream(res));
+  const controller = new AbortController();
+  const call = client.callTool(
+    { name: 'deepseek_chat', arguments: { messages: [{ role: 'user', content: 'hi' }] } },
+    undefined,
+    { signal: controller.signal }
+  );
+  await vi.waitFor(() => expect(api.requests).toHaveLength(1));
+  controller.abort();
+  await expect(call).rejects.toThrow();
+  await sessions.whenAnswered();
 });
 
 describe('idle sessions', () => {

@@ -311,4 +311,11 @@ describe('trimHistory', () => {
     for (let i = 0; i < 6; i++) history.push(m('assistant', `call${i}`), m('tool', `r${i}`));
     expect(roles(trimHistory(history, 5))).toBe('assistant tool assistant tool');
   });
+
+  it('keeps the work of a long tool loop when a new question follows it', () => {
+    const history = [m('user', 'q')];
+    for (let i = 0; i < 6; i++) history.push(m('assistant', `call${i}`), m('tool', `r${i}`));
+    history.push(m('assistant', 'done'), m('user', 'next'), m('assistant', 'ok'));
+    expect(contents(trimHistory(history, 8))).toBe('call4 r4 call5 r5 done next ok');
+  });
 });

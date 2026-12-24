@@ -15,8 +15,8 @@ import type { ChatMessage, Session, SessionInfo } from './types.js';
  * Keep a history within `max` messages without breaking it.
  *
  * System messages at the start survive, because they set the rules for the whole
- * conversation. The rest is cut from the old end, up to a user message where
- * there is one. The cut never leaves a tool result without the call it answers:
+ * conversation. The rest is cut from the old end, at a user message if that keeps
+ * at least half of what fits. The cut never leaves a tool result without the call it answers:
  * the API rejects such a history, and the session would fail from then on.
  */
 export function trimHistory(messages: ChatMessage[], max: number): ChatMessage[] {
@@ -32,15 +32,33 @@ export function trimHistory(messages: ChatMessage[], max: number): ChatMessage[]
   const recent = overflowed ? conversation.slice(-room) : conversation;
 
   let start = overflowed ? recent.findIndex((message) => message.role === 'user') : 0;
-  // One long tool loop can fill the window without a user message in it
-  if (start === -1) start = recent.findIndex((message) => message.role !== 'tool');
+  // A long tool loop can fill the window. Its results are worth more than a tidy start.
+  if (start === -1 || start > room / 2) {
+    start = recent.findIndex((message) => message.role !== 'tool');
+  }
   while (recent[start]?.role === 'tool') start++;
 
   return [...system, ...(start === -1 ? [] : recent.slice(start))];
 }
 
+/**
+ * Continue a history with new messages. If the last answer called functions and
+ * the caller moves on without their results, those calls are taken out: the API
+ * rejects every history that has calls without results.
+ */
+export function continueHistory(history: ChatMessage[], next: ChatMessage[]): ChatMessage[] {
+  const last = history.at(-1);
+  if (!last?.tool_calls?.length || next.length === 0 || next[0].role === 'tool') {
+    return [...history, ...next];
+  }
+  const said = last.content ? [{ role: last.role, content: last.content }] : [];
+  return [...history.slice(0, -1), ...said, ...next];
+}
+
 export class SessionStore {
   private sessions = new Map<string, Session>();
+  /** The end of the last turn waiting or running, per session */
+  private turns = new Map<string, Promise<void>>();
   private requestCounter = 0;
 
   /**
@@ -102,9 +120,31 @@ export class SessionStore {
       throw new Error(`Session not found: ${sessionId}`);
     }
     session.messages = trimHistory(
-      [...session.messages, ...messages],
+      continueHistory(session.messages, messages),
       getConfig().maxSessionMessages
     );
+  }
+
+  /**
+   * Run one turn of a conversation after those already under way. Two at once
+   * would not see each other and could be recorded between a call and its result.
+   */
+  async takeTurn<T>(sessionId: string, turn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    const previous = this.turns.get(sessionId) ?? Promise.resolve();
+    const running = previous.then(() => {
+      signal?.throwIfAborted();
+      return turn();
+    });
+    const ended = running.then(
+      () => {},
+      () => {}
+    );
+    this.turns.set(sessionId, ended);
+    try {
+      return await running;
+    } finally {
+      if (this.turns.get(sessionId) === ended) this.turns.delete(sessionId);
+    }
   }
 
   /**

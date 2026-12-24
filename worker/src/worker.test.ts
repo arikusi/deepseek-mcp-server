@@ -146,6 +146,12 @@ describe('chat', () => {
     expect(result.text).toBe('Error: DeepSeek API Error (402): Insufficient Balance');
   });
 
+  it('copes with an error in an unexpected shape', async () => {
+    const body = { error: { message: { code: 'odd' } } };
+    upstream.mockResolvedValueOnce(Response.json(body, { status: 400 }));
+    expect((await chat()).text).toContain('odd');
+  });
+
   it('takes text only', async () => {
     const content = [{ type: 'image_url', image_url: { url: 'https://example.com/a.png' } }];
     expect((await chat({ messages: [{ role: 'user', content }] })).isError).toBe(true);
@@ -198,7 +204,13 @@ describe('HTTP', () => {
     expect((await request('/mcp', basic)).status).toBe(401);
     const large = {
       method: 'POST',
-      headers: { authorization: 'Bearer k', 'content-length': '9000000' },
+      headers: {
+        authorization: 'Bearer k',
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        'content-length': '9000000',
+      },
+      body: 'x',
     };
     expect((await request('/mcp', large)).status).toBe(413);
   });

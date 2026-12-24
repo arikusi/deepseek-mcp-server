@@ -13,11 +13,23 @@ import { Ajv, type Options, type ValidateFunction } from 'ajv';
 import { Ajv2019 } from 'ajv/dist/2019.js';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 
-/** Real schemas compile and run in a few milliseconds. */
-const TIME_LIMIT_MS = 250;
+/**
+ * Compiling takes a while for a large schema or on a small machine, and runs none
+ * of the caller's patterns. Checking runs them, and is fast unless one of them is
+ * out of hand.
+ */
+const COMPILE_LIMIT_MS = 3000;
+const CHECK_LIMIT_MS = 1000;
 
 /** Compiled validators kept around, oldest dropped first */
 const CACHE_SIZE = 100;
+
+/** Longer schemas are compiled every time, so that the cache stays small */
+const MAX_CACHED_SCHEMA_LENGTH = 64 * 1024;
+
+/** The error goes to the model and is paid for, so it lists only so much */
+const MAX_REPORTED_ERRORS = 20;
+const MAX_ERROR_LENGTH = 2000;
 
 // allErrors so the repair message lists every problem at once; strict:false so
 // keywords and formats Ajv does not recognise don't make a schema invalid.
@@ -49,15 +61,13 @@ const context = vm.createContext(sandbox);
 const runTask = new vm.Script('task()');
 
 /** Run synchronous code, interrupting it (regex matching included) at the limit */
-function withTimeLimit<T>(task: () => T): T {
+function withTimeLimit<T>(limitMs: number, timeoutMessage: string, task: () => T): T {
   sandbox.task = task;
   try {
-    return runTask.runInContext(context, { timeout: TIME_LIMIT_MS }) as T;
+    return runTask.runInContext(context, { timeout: limitMs }) as T;
   } catch (error) {
     if ((error as NodeJS.ErrnoException)?.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') {
-      throw new InvalidSchemaError(
-        `checking it took longer than ${TIME_LIMIT_MS} ms. A regex pattern in it probably backtracks catastrophically (ReDoS), use a simpler one`
-      );
+      throw new InvalidSchemaError(timeoutMessage);
     }
     throw error;
   } finally {
@@ -65,13 +75,21 @@ function withTimeLimit<T>(task: () => T): T {
   }
 }
 
+/** Keywords draft-07 does not know and would ignore without a word */
+const NEWER_KEYWORDS =
+  /"(?:prefixItems|unevaluated(?:Items|Properties)|dependent(?:Schemas|Required)|(?:min|max)Contains|\$dynamicRef)":/;
+
 /**
- * Compile a schema with the dialect it declares. Each gets its own Ajv, so an
- * `$id` neither clashes with nor can be referenced from another caller's schema.
+ * Compile a schema with the dialect it declares, or else the one its keywords
+ * need. Each gets its own Ajv, so an `$id` neither clashes with nor can be
+ * referenced from another caller's schema.
  */
-function compile(schema: Record<string, unknown>): ValidateFunction {
-  const { $schema, ...rest } = schema;
-  const dialect = typeof $schema === 'string' ? $schema : '';
+function compile(schema: Record<string, unknown>, key: string): ValidateFunction {
+  // $async is an Ajv extension that makes the validator return a promise. Every
+  // answer would pass, and the rejection of a wrong one would end the process.
+  const { $schema, $async: _async, ...rest } = schema;
+  const dialect =
+    typeof $schema === 'string' ? $schema : NEWER_KEYWORDS.test(key) ? '2020-12' : '';
   const AjvClass = dialect.includes('2020-12')
     ? Ajv2020
     : dialect.includes('2019-09')
@@ -92,12 +110,17 @@ export function prepareSchema(schema: Record<string, unknown>): ValidateFunction
 
   let validator: ValidateFunction;
   try {
-    validator = withTimeLimit(() => compile(schema));
+    validator = withTimeLimit(
+      COMPILE_LIMIT_MS,
+      `compiling it took longer than ${COMPILE_LIMIT_MS} ms, use a smaller one`,
+      () => compile(schema, key)
+    );
   } catch (error) {
     if (error instanceof InvalidSchemaError) throw error;
     throw new InvalidSchemaError(error instanceof Error ? error.message : String(error));
   }
 
+  if (key.length > MAX_CACHED_SCHEMA_LENGTH) return validator;
   if (validatorCache.size >= CACHE_SIZE) {
     const oldest = validatorCache.keys().next();
     if (!oldest.done) validatorCache.delete(oldest.value);
@@ -115,11 +138,21 @@ export function validateAgainstSchema(
   schema: Record<string, unknown>
 ): SchemaValidationResult {
   const validate = prepareSchema(schema);
-  if (withTimeLimit(() => validate(value))) return { valid: true };
+  const valid = withTimeLimit(
+    CHECK_LIMIT_MS,
+    `checking the answer took longer than ${CHECK_LIMIT_MS} ms. A regex pattern in it probably backtracks catastrophically (ReDoS), use a simpler one`,
+    () => validate(value)
+  );
+  if (valid === true) return { valid: true };
 
-  const error = (validate.errors ?? [])
+  const errors = validate.errors ?? [];
+  let error = errors
+    .slice(0, MAX_REPORTED_ERRORS)
     .map((e) => `${e.instancePath || '(root)'} ${e.message ?? 'is invalid'}`.trim())
-    .join('; ');
+    .join('; ')
+    .slice(0, MAX_ERROR_LENGTH);
+  const omitted = errors.length - MAX_REPORTED_ERRORS;
+  if (omitted > 0) error += `; and ${omitted} more`;
 
   return { valid: false, error: error || 'value does not match schema' };
 }

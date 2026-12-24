@@ -90,4 +90,21 @@ describe('json-extract/extractJson', () => {
     expect(a.text).toBe(b.text);
     expect(a.text).toBe('{"z":9,"a":1}');
   });
+
+  it.each(['```json {"a":1}```', '```json{"a":1}```', '```{"a":1}```', '```json {"a":\n1}\n```'])(
+    'finds JSON that starts on the line of the fence: %j',
+    (fenced) => {
+      expect(extractJson(fenced)).toMatchObject({ ok: true, value: { a: 1 } });
+    }
+  );
+
+  it('does not take the last line of a broken value for the answer', () => {
+    expect(extractJson('```json [1,\n2\n```').ok).toBe(false);
+  });
+
+  it('gives up quickly on a long fence that never closes', () => {
+    const t0 = performance.now();
+    expect(extractJson('```' + 'a'.repeat(400_000)).ok).toBe(false);
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
 });

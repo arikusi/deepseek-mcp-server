@@ -79,7 +79,14 @@ export async function resolveJsonOutput(options: {
     console.error(`[DeepSeek MCP] response_schema: attempt ${attempt} repair (${problem})`);
     messages = [
       ...messages,
-      { role: 'assistant', content: output.response.content },
+      {
+        role: 'assistant',
+        content: output.response.content,
+        // DeepSeek asks for it back when the request carries tools
+        ...(output.response.reasoning_content
+          ? { reasoning_content: output.response.reasoning_content }
+          : {}),
+      },
       {
         role: 'user',
         content: `Your previous response was invalid: ${problem}. Return ONLY a corrected JSON object that satisfies the required schema, with no extra text.`,

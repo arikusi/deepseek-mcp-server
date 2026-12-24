@@ -148,6 +148,52 @@ describe('sessions', () => {
     expect(store.list().map((s) => s.id)).toEqual(['s']);
   });
 
+  it('takes turns when two calls use one session at once', async () => {
+    await connect();
+    api.reply(
+      async (res, request) => {
+        await delay(50);
+        await answer({ tool_calls: [toolCall('get_weather', {})] }, 'tool_calls')(res, request);
+      },
+      answer('second'),
+      answer('third')
+    );
+    const first = chat({ session_id: 's', tools: [WEATHER_TOOL] });
+    const second = chat({ session_id: 's', messages: [{ role: 'user', content: 'never mind' }] });
+    await Promise.all([first, second]);
+    await chat({ session_id: 's' });
+
+    // The second call saw the first, and the function call nobody answered is gone
+    const roles = api.requests.map(({ body }) => body.messages.map((x: any) => x.role).join(' '));
+    expect(roles).toEqual(['user', 'user user', 'user user assistant user']);
+    expect(JSON.stringify(api.requests.map(({ body }) => body.messages))).not.toContain('tool_calls');
+  });
+
+  it('goes on with a session after a failed turn, and skips a cancelled one', async () => {
+    await connect({ FALLBACK_ENABLED: 'false' });
+    const controller = new AbortController();
+    api.reply(async (res, request) => {
+      await delay(50);
+      await failure(400)(res, request);
+    }, answer('fine'));
+    const failing = chat({ session_id: 's' });
+    const cancelled = chat({ session_id: 's' }, { signal: controller.signal });
+    const last = chat({ session_id: 's' });
+    await delay(10);
+    controller.abort();
+    await expect(cancelled).rejects.toThrow();
+    expect((await failing).isError).toBe(true);
+    expect((await last).text).toContain('fine');
+    expect(api.requests).toHaveLength(2);
+  });
+
+  it('treats an empty session_id as no session', async () => {
+    await connect();
+    api.reply(answer('ok'));
+    expect((await chat({ session_id: '' })).text).toContain('ok');
+    expect(store.size).toBe(0);
+  });
+
   it('keeps the system prompt when old messages are dropped', async () => {
     await connect({ MAX_SESSION_MESSAGES: '4' });
     api.reply(...Array.from({ length: 5 }, (_, i) => answer(`a${i}`)));
@@ -358,6 +404,13 @@ describe('JSON output', () => {
     expect(result.data.request.total_tokens).toBe(220);
     // The text shows what was spent in all, not just on the last attempt
     expect(result.text).toContain('220');
+  });
+
+  it('sends the reasoning back with a repair request', async () => {
+    await connect();
+    api.reply(answer({ content: '{}', reasoning_content: 'hmm' }), answer('{"n":1}'));
+    await chat({ response_schema: schema, tools: [WEATHER_TOOL], thinking: { type: 'enabled' } });
+    expect(api.requests[1].body.messages.at(-2)).toMatchObject({ reasoning_content: 'hmm' });
   });
 
   it('hands over the first answer when the repair request fails', async () => {

@@ -12,9 +12,6 @@ import { createMcpServer, describeTools } from './tools.js';
 const NAME = 'deepseek-mcp-server';
 const DOCS_URL = 'https://github.com/arikusi/deepseek-mcp-server';
 
-/** More text than a 1M token context holds, and little enough for an isolate */
-const MAX_BODY_BYTES = 8 * 1024 * 1024;
-
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Expose-Headers': 'Mcp-Session-Id',
@@ -54,11 +51,8 @@ async function handleMcp(request: Request): Promise<Response> {
     );
   }
 
-  if (Number(request.headers.get('content-length')) > MAX_BODY_BYTES) {
-    return json({ error: 'Request body is larger than 8 MB' }, 413);
-  }
-
-  // A fresh server per request, so nothing can be shared between callers
+  // A fresh server per request, so nothing can be shared between callers. The
+  // transport refuses bodies over 4 MB.
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

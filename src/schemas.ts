@@ -172,9 +172,9 @@ export function serverChatToolShape(defaultModel: DeepSeekModel = DEFAULT_MODEL)
       .describe(
         'JSON Schema to validate the model output against. Implies JSON output mode. The server validates the parsed result and, on failure, issues up to RESPONSE_SCHEMA_MAX_RETRIES repair retries (feeding the validation error back). The returned content is the first schema-valid object, or the last attempt with schema.valid=false and schema.error set. Not applied when the model answers with a function call.'
       ),
+    // Models tend to fill optional strings with "", which means no session
     session_id: z
       .string()
-      .min(1)
       .optional()
       .describe(
         'Session ID for multi-turn conversations. When provided, previous messages from this session are prepended to the current messages. ' +
