@@ -5,6 +5,7 @@
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { getTieredPricing, type TieredPricing } from '../cost.js';
+import { MAX_OUTPUT_TOKENS } from '../models.js';
 
 const CAPABILITIES = [
   'chat',
@@ -32,9 +33,9 @@ function buildModelsData() {
         id: 'deepseek-flash',
         name: 'DeepSeek V4.1 Flash',
         description:
-          'Current Flash model (served by DeepSeek-V4.1-Flash-1017). Fast and economical. Thinking mode supported (defaults to non-thinking here for speed; pass thinking:{type:"enabled"} to reason).',
+          'Current Flash model (served by DeepSeek-V4.1-Flash-1214). Fast and economical. Thinking mode supported (defaults to non-thinking here for speed; pass thinking:{type:"enabled"} to reason).',
         context_length: 1048576,
-        max_output_tokens: 384000,
+        max_output_tokens: MAX_OUTPUT_TOKENS,
         capabilities: CAPABILITIES,
         pricing_per_million_tokens: pricingBlock(getTieredPricing('deepseek-flash')),
       },
@@ -44,7 +45,7 @@ function buildModelsData() {
         description:
           'Larger V4 model (served by DeepSeek-V4-Pro-0813), at roughly 3x to 7x the Flash price. Thinking mode supported (non-thinking by default here; enable explicitly to reason).',
         context_length: 1048576,
-        max_output_tokens: 384000,
+        max_output_tokens: MAX_OUTPUT_TOKENS,
         capabilities: CAPABILITIES,
         pricing_per_million_tokens: pricingBlock(getTieredPricing('deepseek-v4-pro')),
       },
@@ -55,7 +56,7 @@ function buildModelsData() {
       'deepseek-v4-flash': 'deepseek-flash',
       'deepseek-chat': 'deepseek-flash (non-thinking)',
       'deepseek-reasoner': 'deepseek-flash (thinking)',
-      note: 'These are legacy names. They are still accepted for backward compatibility and resolve to deepseek-flash, which is also what DeepSeek serves them with. deepseek-chat and deepseek-reasoner will be removed in the next major release; prefer deepseek-flash or deepseek-v4-pro.',
+      note: 'These are legacy names. They are still accepted for backward compatibility and resolve to deepseek-flash. deepseek-chat and deepseek-reasoner will be removed in the next major release; prefer deepseek-flash or deepseek-v4-pro.',
     },
   };
 }

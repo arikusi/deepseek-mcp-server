@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateAgainstSchema, InvalidSchemaError } from './schema-validate.js';
+import { prepareSchema, validateAgainstSchema, InvalidSchemaError } from './schema-validate.js';
 
 const VOTE_SCHEMA = {
   type: 'object',
@@ -69,108 +69,80 @@ describe('schema-validate/ReDoS guard', () => {
     expect(performance.now() - t0).toBeLessThan(1000);
   });
 
-  it('mentions ReDoS and the offending pattern in the error', () => {
+  it('stops a Unicode pattern too, which pattern screening used to miss', () => {
+    const t0 = performance.now();
     expect(() =>
-      validateAgainstSchema('x', { type: 'string', pattern: EVIL })
-    ).toThrow(/ReDoS|backtracking/);
+      validateAgainstSchema(BAD_INPUT, { type: 'string', pattern: '^(\\p{L}+)+$' })
+    ).toThrow(/ReDoS/);
+    expect(performance.now() - t0).toBeLessThan(1000);
   });
 
-  it('rejects an unsafe pattern nested inside object properties', () => {
+  it('stops an unsafe pattern in nested schemas, $refs and patternProperties keys', () => {
+    const evil = { type: 'string', pattern: EVIL };
+    const cases: Array<[unknown, Record<string, unknown>]> = [
+      [{ name: BAD_INPUT }, { type: 'object', properties: { name: evil } }],
+      [BAD_INPUT, { $defs: { a: evil }, allOf: [{ $ref: '#/$defs/a' }] }],
+      [{ [BAD_INPUT]: 1 }, { type: 'object', patternProperties: { [EVIL]: { type: 'string' } } }],
+      [{ [BAD_INPUT]: 1 }, { patternProperties: { [EVIL]: {} }, additionalProperties: false }],
+    ];
+    for (const [value, schema] of cases) {
+      expect(() => validateAgainstSchema(value, schema)).toThrow(InvalidSchemaError);
+    }
+  });
+
+  it('keeps working after a timeout', () => {
     expect(() =>
-      validateAgainstSchema(
-        { s: BAD_INPUT },
-        {
-          type: 'object',
-          properties: { s: { type: 'string', pattern: EVIL } },
-        }
-      )
-    ).toThrow(InvalidSchemaError);
+      validateAgainstSchema(BAD_INPUT, { type: 'string', pattern: EVIL })
+    ).toThrow();
+    expect(validateAgainstSchema('ok', { type: 'string' })).toEqual({ valid: true });
   });
 
-  it('rejects an unsafe pattern buried in $defs / allOf', () => {
-    expect(() =>
-      validateAgainstSchema(
-        {},
-        {
-          $defs: { thing: { type: 'string', pattern: EVIL } },
-          allOf: [{ type: 'object' }],
-        }
-      )
-    ).toThrow(InvalidSchemaError);
-  });
-
-  it('rejects an unsafe patternProperties key (the key is the regex)', () => {
-    expect(() =>
-      validateAgainstSchema(
-        { anything: 1 },
-        { type: 'object', patternProperties: { [EVIL]: { type: 'number' } } }
-      )
-    ).toThrow(InvalidSchemaError);
-  });
-
-  it('allows a simple linear-time pattern', () => {
-    const r = validateAgainstSchema('CAT-1234', {
-      type: 'string',
-      pattern: '^CAT-[0-9]{4}$',
-    });
-    expect(r.valid).toBe(true);
-  });
-
-  it('allows a linear pattern to fail validation normally (not rejected as unsafe)', () => {
-    const r = validateAgainstSchema('DOG-1', {
-      type: 'string',
-      pattern: '^CAT-[0-9]{4}$',
-    });
-    expect(r.valid).toBe(false);
-    expect(r.error).toBeTruthy();
-  });
-
-  it('does not treat a "pattern" object property name as a regex keyword', () => {
-    // Here `pattern` is a *property name*, its schema is an object — must not throw.
-    const schema = {
-      type: 'object',
-      properties: { pattern: { type: 'string' } },
-    };
-    const r = validateAgainstSchema({ pattern: 'hello' }, schema);
-    expect(r.valid).toBe(true);
+  it.each([
+    ['e-mail', '^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$', 'a@b.co', 'nope'],
+    ['Zod e-mail', "^(?!\\.)(?!.*\\.\\.)([A-Za-z0-9_'+\\-\\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$", 'a@b.co', 'a@b'],
+    ['IPv4', '^(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)$', '10.0.0.1', '10.0.0'],
+  ])('accepts an ordinary %s pattern', (_name, pattern, good, bad) => {
+    expect(validateAgainstSchema(good, { type: 'string', pattern }).valid).toBe(true);
+    expect(validateAgainstSchema(bad, { type: 'string', pattern }).valid).toBe(false);
   });
 });
 
-describe('schema-validate/depth cap is fail-closed', () => {
-  /** Nest `{ $defs: { dN: ... } }` `depth` times around `leaf`, and return the
-   *  root schema plus a `$ref` pointing at the buried leaf. */
-  function buriedRefSchema(depth: number, leaf: Record<string, unknown>) {
-    let nested: Record<string, unknown> = leaf;
-    const pointer: string[] = [];
-    for (let i = depth - 1; i >= 0; i--) nested = { $defs: { [`d${i}`]: nested } };
-    for (let i = 0; i < depth; i++) pointer.push('$defs', `d${i}`);
-    return {
-      type: 'object',
-      properties: { value: { $ref: `#/${pointer.join('/')}` } },
-      required: ['value'],
-      ...nested,
-    };
-  }
+describe('schema-validate/dialects and isolation', () => {
+  it.each([
+    'https://json-schema.org/draft/2020-12/schema', // what Zod's toJSONSchema() writes
+    'https://json-schema.org/draft/2019-09/schema',
+    'http://json-schema.org/draft-07/schema#',
+    'http://json-schema.org/draft-04/schema#',
+  ])('accepts a schema that declares %s', ($schema) => {
+    const schema = { $schema, type: 'object', required: ['a'] };
+    expect(validateAgainstSchema({ a: 1 }, schema).valid).toBe(true);
+    expect(validateAgainstSchema({}, schema).valid).toBe(false);
+  });
 
-  it('rejects an unsafe pattern buried past the depth cap and reached via $ref', () => {
-    // Regression: the walker used to `return` once past MAX_SCHEMA_DEPTH while
-    // Ajv still compiled the whole schema, so this pattern reached a live RegExp.
-    const schema = buriedRefSchema(105, { type: 'string', pattern: '^(a+)+$' });
-    expect(() => validateAgainstSchema({ value: 'aaaa' }, schema)).toThrow(
+  it('applies 2020-12 keywords when the schema asks for them', () => {
+    const schema = {
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      prefixItems: [{ type: 'string' }],
+    };
+    expect(validateAgainstSchema([1], schema).valid).toBe(false);
+  });
+
+  it('accepts a changed schema that kept its $id', () => {
+    const $id = 'https://example.com/thing';
+    expect(validateAgainstSchema(1, { $id, type: 'string' }).valid).toBe(false);
+    expect(validateAgainstSchema(1, { $id, type: 'number' }).valid).toBe(true);
+  });
+
+  it('does not resolve a $ref into a schema from another call', () => {
+    validateAgainstSchema(1, { $id: 'https://example.com/private', type: 'number' });
+    expect(() => prepareSchema({ $ref: 'https://example.com/private' })).toThrow(
       InvalidSchemaError
     );
   });
 
-  it('rejects an over-deep schema even when it carries no pattern at all', () => {
-    // We cannot screen it in full, so we do not accept it.
-    const schema = buriedRefSchema(105, { type: 'string' });
-    expect(() => validateAgainstSchema({ value: 'x' }, schema)).toThrow(
-      /nests deeper than/
-    );
-  });
-
-  it('still accepts a deeply nested schema that stays under the cap', () => {
-    const schema = buriedRefSchema(20, { type: 'string' });
-    expect(validateAgainstSchema({ value: 'x' }, schema).valid).toBe(true);
+  it('survives an absurdly deep schema', () => {
+    let schema: Record<string, unknown> = { type: 'string' };
+    for (let i = 0; i < 20_000; i++) schema = { not: schema };
+    expect(() => validateAgainstSchema('x', schema)).toThrow();
   });
 });

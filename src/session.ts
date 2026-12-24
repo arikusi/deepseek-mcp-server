@@ -11,6 +11,34 @@ import { randomUUID } from 'crypto';
 import { getConfig } from './config.js';
 import type { ChatMessage, Session, SessionInfo } from './types.js';
 
+/**
+ * Keep a history within `max` messages without breaking it.
+ *
+ * System messages at the start survive, because they set the rules for the whole
+ * conversation. The rest is cut from the old end, up to a user message where
+ * there is one. The cut never leaves a tool result without the call it answers:
+ * the API rejects such a history, and the session would fail from then on.
+ */
+export function trimHistory(messages: ChatMessage[], max: number): ChatMessage[] {
+  let systemCount = 0;
+  while (messages[systemCount]?.role === 'system') systemCount++;
+  const conversation = messages.slice(systemCount);
+  // Leave room for at least one message of actual conversation
+  const systemRoom = conversation.length > 0 ? max - 1 : max;
+  const system = messages.slice(0, Math.min(systemCount, systemRoom));
+
+  const room = max - system.length;
+  const overflowed = conversation.length > room;
+  const recent = overflowed ? conversation.slice(-room) : conversation;
+
+  let start = overflowed ? recent.findIndex((message) => message.role === 'user') : 0;
+  // One long tool loop can fill the window without a user message in it
+  if (start === -1) start = recent.findIndex((message) => message.role !== 'tool');
+  while (recent[start]?.role === 'tool') start++;
+
+  return [...system, ...(start === -1 ? [] : recent.slice(start))];
+}
+
 export class SessionStore {
   private sessions = new Map<string, Session>();
   private requestCounter = 0;
@@ -21,11 +49,9 @@ export class SessionStore {
   create(sessionId?: string): Session {
     const id = sessionId || randomUUID();
 
-    const existing = this.sessions.get(id);
-    if (existing) {
-      existing.lastAccessedAt = Date.now();
-      return existing;
-    }
+    // get() drops an expired session, so its old history is not revived here
+    const existing = this.get(id);
+    if (existing) return existing;
 
     // Enforce max sessions limit
     const config = getConfig();
@@ -75,13 +101,22 @@ export class SessionStore {
     if (!session) {
       throw new Error(`Session not found: ${sessionId}`);
     }
-    session.messages.push(...messages);
+    session.messages = trimHistory(
+      [...session.messages, ...messages],
+      getConfig().maxSessionMessages
+    );
+  }
 
-    // Enforce message limit (sliding window)
-    const config = getConfig();
-    if (session.messages.length > config.maxSessionMessages) {
-      session.messages = session.messages.slice(-config.maxSessionMessages);
-    }
+  /**
+   * Record a finished exchange, creating the session on first use. Called only
+   * after the API answered, so a failed request leaves no trace.
+   */
+  recordTurn(sessionId: string, messages: ChatMessage[], cost: number): Session {
+    const session = this.create(sessionId);
+    this.addMessages(sessionId, messages);
+    session.totalCost += cost;
+    session.requestCount++;
+    return session;
   }
 
   /**
@@ -133,17 +168,6 @@ export class SessionStore {
       }
     }
     return removed;
-  }
-
-  /**
-   * Get total cost across all sessions
-   */
-  getTotalCost(): number {
-    let total = 0;
-    for (const session of this.sessions.values()) {
-      total += session.totalCost;
-    }
-    return total;
   }
 
   /**

@@ -41,7 +41,7 @@ describe('HTTP Transport', () => {
     it('should return 200 with health info', async () => {
       const res = await fetch(`${baseUrl}/health`);
       expect(res.status).toBe(200);
-      const body = await res.json();
+      const body: any = await res.json();
       expect(body.status).toBe('ok');
       expect(body.transport).toBe('http');
       expect(body.version).toBeDefined();
@@ -145,7 +145,7 @@ describe('HTTP Transport', () => {
         headers: { 'mcp-session-id': sessionId! },
       });
       expect(deleteRes.status).toBe(200);
-      const body = await deleteRes.json();
+      const body: any = await deleteRes.json();
       expect(body.status).toBe('session terminated');
     });
   });

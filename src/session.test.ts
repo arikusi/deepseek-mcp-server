@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { loadConfig, resetConfig } from './config.js';
-import { SessionStore } from './session.js';
+import { SessionStore, trimHistory } from './session.js';
+import type { ChatMessage } from './types.js';
 
 describe('SessionStore', () => {
   beforeEach(() => {
@@ -206,14 +207,50 @@ describe('SessionStore', () => {
     });
   });
 
-  describe('getTotalCost', () => {
-    it('should sum costs across all sessions', () => {
+  describe('expired sessions', () => {
+    it('should start over instead of reviving the old history', () => {
+      vi.useFakeTimers();
+      try {
+        const store = new SessionStore();
+        store.recordTurn('s', [{ role: 'user', content: 'old' }], 0.5);
+        vi.advanceTimersByTime(31 * 60_000);
+        const session = store.recordTurn('s', [{ role: 'user', content: 'new' }], 0.1);
+        expect(session.messages.map((m) => m.content)).toEqual(['new']);
+        expect(session.totalCost).toBeCloseTo(0.1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe('recordTurn', () => {
+    it('should create the session and add up cost and requests', () => {
       const store = new SessionStore();
-      const s1 = store.create('s1');
-      const s2 = store.create('s2');
-      s1.totalCost = 0.05;
-      s2.totalCost = 0.10;
-      expect(store.getTotalCost()).toBeCloseTo(0.15);
+      store.recordTurn('s', [{ role: 'user', content: 'a' }], 0.1);
+      store.recordTurn('s', [{ role: 'user', content: 'b' }], 0.2);
+      expect(store.list()).toMatchObject([{ id: 's', messageCount: 2, requestCount: 2 }]);
+      expect(store.list()[0].totalCost).toBeCloseTo(0.3);
+    });
+
+    it('should evict the least recently used session at the limit', () => {
+      resetConfig();
+      process.env.MAX_SESSIONS = '2';
+      loadConfig();
+      delete process.env.MAX_SESSIONS;
+      vi.useFakeTimers();
+      try {
+        const store = new SessionStore();
+        for (const id of ['first', 'second']) {
+          store.create(id);
+          vi.advanceTimersByTime(1000);
+        }
+        store.get('first');
+        vi.advanceTimersByTime(1000);
+        store.create('third');
+        expect(store.list().map((s) => s.id).sort()).toEqual(['first', 'third']);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -238,5 +275,40 @@ describe('SessionStore', () => {
       expect(a.size).toBe(1);
       expect(a.get('a1')).toBeDefined();
     });
+  });
+});
+
+describe('trimHistory', () => {
+  const m = (role: ChatMessage['role'], content: string): ChatMessage => ({ role, content });
+  const roles = (messages: ChatMessage[]) => messages.map((x) => x.role).join(' ');
+  const contents = (messages: ChatMessage[]) => messages.map((x) => x.content).join(' ');
+
+  it('leaves a short history alone', () => {
+    const history = [m('system', 's'), m('user', 'a'), m('assistant', 'b')];
+    expect(trimHistory(history, 3)).toEqual(history);
+  });
+
+  it('keeps the newest messages and the system prompt', () => {
+    const history = [m('system', 's')];
+    for (let i = 0; i < 10; i++) history.push(m('user', `u${i}`), m('assistant', `a${i}`));
+    expect(contents(trimHistory(history, 5))).toBe('s u8 a8 u9 a9');
+    // An odd window would open with a stray answer, so it starts one later
+    expect(contents(trimHistory(history, 4))).toBe('s u9 a9');
+  });
+
+  it('never opens with a tool result whose call was cut', () => {
+    const turn = [m('user', 'q'), m('assistant', 'call'), m('tool', 'result'), m('assistant', 'a')];
+    const history = [...turn, ...turn, ...turn];
+    for (let max = 1; max <= history.length; max++) {
+      const kept = trimHistory(history, max);
+      expect(kept.length).toBeLessThanOrEqual(max);
+      expect(kept[0]?.role).not.toBe('tool');
+    }
+  });
+
+  it('keeps complete call/result pairs when one tool loop fills the window', () => {
+    const history = [m('user', 'q')];
+    for (let i = 0; i < 6; i++) history.push(m('assistant', `call${i}`), m('tool', `r${i}`));
+    expect(roles(trimHistory(history, 5))).toBe('assistant tool assistant tool');
   });
 });

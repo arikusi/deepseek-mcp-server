@@ -80,7 +80,7 @@ describe('HTTP transport — bearer-token auth', () => {
   it('leaves /health open without credentials', async () => {
     const res = await fetch(`${baseUrl}/health`);
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body: any = await res.json();
     expect(body.status).toBe('ok');
   });
 

@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { z } from 'zod';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { createServer, version, MAX_TOOL_INPUT_ELEMENTS } from './server.js';
+import { createServer, version } from './server.js';
+import { MAX_TOOL_INPUT_ELEMENTS } from './tool-info.js';
 
 /** Connect a client to a fresh server that has one tool taking an array. */
 async function connectWithEchoTool() {

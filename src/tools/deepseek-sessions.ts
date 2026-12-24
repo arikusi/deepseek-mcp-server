@@ -27,10 +27,15 @@ export function registerSessionsTool(server: McpServer, store: SessionStore): vo
           .optional()
           .describe('Session ID to delete (required when action is "delete")'),
       },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
     async (input: { action: 'list' | 'clear' | 'delete'; session_id?: string }) => {
       try {
-
         switch (input.action) {
           case 'list': {
             const sessions = store.list();

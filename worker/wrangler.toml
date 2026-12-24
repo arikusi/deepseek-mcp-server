@@ -1,8 +1,18 @@
 name = "deepseek-mcp-server"
 main = "src/index.ts"
-compatibility_date = "2025-12-01"
-compatibility_flags = ["nodejs_compat"]
+compatibility_date = "2026-12-01"
 
 routes = [
   { pattern = "deepseek-mcp.tahirl.com/*", zone_name = "tahirl.com" }
 ]
+
+# The worker shares code with the npm server in ../src. Those files import zod,
+# which has to come from here: the build only installs the worker's packages.
+[alias]
+"zod" = "./node_modules/zod/index.js"
+
+# One line per tool call, written by src/tools.ts: tool, model, outcome and
+# duration. Invocation logs stay off because they record the request's details.
+[observability.logs]
+enabled = true
+invocation_logs = false

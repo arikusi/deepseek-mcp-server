@@ -11,193 +11,109 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { getConfig } from '../config.js';
-import { calculateCost, formatCost } from '../cost.js';
-import { FimInputSchema, FIM_MAX_TOKENS, MODEL_IDS, DEFAULT_MODEL } from '../schemas.js';
-import type { DeepSeekModel } from '../types.js';
-import type { DeepSeekClient } from '../deepseek-client.js';
-import type { FimCompletionParams } from '../types.js';
+import { calculateCost } from '../cost.js';
+import type { CallOptions, DeepSeekClient } from '../deepseek-client.js';
+import { formatFinishNotice, formatRequestInfo } from '../format.js';
+import { isLegacyModel } from '../models.js';
+import { FimInputSchema, fimToolShape, type FimToolInput } from '../schemas.js';
+import { COMPLETION_ANNOTATIONS, FIM_TOOL } from '../tool-info.js';
 import { getErrorMessage } from '../types.js';
 import { UsageTracker } from '../usage-tracker.js';
+import { runCancellable, type ToolExtra } from './call-context.js';
 
-/** Tool input shape (Zod-inferred at call time; typed loosely for the handler). */
-interface DeepSeekFimInput {
-  prompt: string;
-  suffix?: string;
-  model?: DeepSeekModel;
-  max_tokens?: number;
-  temperature?: number;
-  stop?: string | string[];
-}
+const outputSchema = {
+  text: z.string(),
+  model: z.string(),
+  usage: z.object({
+    prompt_tokens: z.number(),
+    completion_tokens: z.number(),
+    total_tokens: z.number(),
+    prompt_cache_hit_tokens: z.number().optional(),
+    prompt_cache_miss_tokens: z.number().optional(),
+  }),
+  finish_reason: z.string(),
+  cost_usd: z.number().optional(),
+  // Billing tier cost_usd was priced at (DeepSeek bills peak hours at 2x)
+  pricing_tier: z.enum(['peak', 'off-peak']).optional(),
+  routed_from: z.string().optional(),
+  // Present only when the other model answered instead
+  fallback: z
+    .object({
+      originalModel: z.string(),
+      fallbackModel: z.string(),
+      reason: z.string(),
+    })
+    .optional(),
+};
 
-export function registerFimTool(
-  server: McpServer,
-  client: DeepSeekClient
-): void {
-  const cfg = getConfig();
-  type KnownModel = (typeof MODEL_IDS)[number];
-  const modelDefault: KnownModel = (MODEL_IDS as readonly string[]).includes(
-    cfg.defaultModel
-  )
-    ? (cfg.defaultModel as KnownModel)
-    : DEFAULT_MODEL;
-
+export function registerFimTool(server: McpServer, client: DeepSeekClient): void {
   server.registerTool(
-    'deepseek_fim',
+    FIM_TOOL.name,
     {
-      title: 'DeepSeek FIM Completion',
+      title: FIM_TOOL.title,
       description:
-        'Fill-in-the-Middle (FIM) completion with DeepSeek. Provide a prompt (prefix) and an optional suffix; ' +
-        'the model completes the text in between. Ideal for code completion and content infilling. ' +
-        'Runs in non-thinking mode on the Beta endpoint; output is capped at 4K tokens. ' +
-        'The legacy names deepseek-v4-flash, deepseek-chat and deepseek-reasoner are still accepted and resolve to deepseek-flash (FIM has no thinking mode). ' +
+        FIM_TOOL.description +
         'Includes automatic cost tracking and model fallback with circuit breaker resilience.',
-      inputSchema: {
-        prompt: z
-          .string()
-          .min(1)
-          .describe(
-            'The prefix text that comes before the content to generate. Required. For code completion, this is the code up to the cursor.'
-          ),
-        suffix: z
-          .string()
-          .optional()
-          .describe(
-            'Optional suffix text that comes after the content to generate. The model fills the gap between prompt and suffix.'
-          ),
-        model: z
-          .enum(MODEL_IDS)
-          .default(modelDefault)
-          .describe(
-            'Model to use. deepseek-flash (default, V4.1 Flash, fast/economical) or deepseek-v4-pro (V4 Pro). ' +
-            'Legacy names deepseek-v4-flash / deepseek-chat / deepseek-reasoner are still accepted and resolve to deepseek-flash. FIM is always non-thinking.'
-          ),
-        max_tokens: z
-          .number()
-          .min(1)
-          .max(FIM_MAX_TOKENS)
-          .optional()
-          .describe(
-            `Maximum tokens to generate. FIM completions are capped at ${FIM_MAX_TOKENS} tokens by the API.`
-          ),
-        temperature: z
-          .number()
-          .min(0)
-          .max(2)
-          .optional()
-          .describe('Sampling temperature (0-2). Higher = more random. Default: 1.0.'),
-        stop: z
-          .union([z.string(), z.array(z.string()).max(16)])
-          .optional()
-          .describe(
-            'Optional stop sequence(s). Generation stops when any is produced. A single string or an array of up to 16 strings.'
-          ),
-      },
-      outputSchema: {
-        text: z.string(),
-        model: z.string(),
-        usage: z.object({
-          prompt_tokens: z.number(),
-          completion_tokens: z.number(),
-          total_tokens: z.number(),
-          prompt_cache_hit_tokens: z.number().optional(),
-          prompt_cache_miss_tokens: z.number().optional(),
-        }),
-        finish_reason: z.string(),
-        cost_usd: z.number().optional(),
-        // Billing tier cost_usd was priced at (DeepSeek bills peak hours at 2x)
-        pricing_tier: z.enum(['peak', 'off-peak']).optional(),
-        routed_from: z.string().optional(),
-      },
+      inputSchema: fimToolShape(getConfig().defaultModel),
+      outputSchema,
+      annotations: COMPLETION_ANNOTATIONS,
     },
-    async (input: DeepSeekFimInput) => {
+    async (rawInput: unknown, extra?: ToolExtra) => {
       try {
-        // Enforce the same content-length guard as chat, across prompt + suffix.
-        const maxLen = getConfig().maxMessageLength;
-        const combinedLen = input.prompt.length + (input.suffix?.length ?? 0);
-        if (combinedLen > maxLen) {
-          throw new Error(
-            `FIM prompt+suffix exceeds maximum length of ${maxLen} characters`
-          );
-        }
-
-        const validated = FimInputSchema.parse(input);
-
-        // Track whether an alias was requested, for transparency in the output.
-        const routedFrom =
-          validated.model === 'deepseek-v4-flash' ||
-          validated.model === 'deepseek-chat' ||
-          validated.model === 'deepseek-reasoner'
-            ? validated.model
-            : undefined;
-
-        console.error(
-          `[DeepSeek MCP] FIM request: model=${validated.model}, prompt_len=${validated.prompt.length}${validated.suffix ? `, suffix_len=${validated.suffix.length}` : ''}`
-        );
-
-        const params: FimCompletionParams = {
-          model: validated.model,
-          prompt: validated.prompt,
-          suffix: validated.suffix,
-          max_tokens: validated.max_tokens,
-          temperature: validated.temperature,
-          stop: validated.stop,
-        };
-
-        const response = await client.createFimCompletion(params);
-
-        console.error(
-          `[DeepSeek MCP] FIM response: tokens=${response.usage.total_tokens}, finish_reason=${response.finish_reason}`
-        );
-
-        const costBreakdown = calculateCost(response.usage, response.model);
-
-        // Track usage globally
-        UsageTracker.getInstance().trackRequest(
-          response.usage,
-          costBreakdown.totalCost
-        );
-
-        let responseText = response.text;
-
-        if (getConfig().showCostInfo) {
-          responseText += `\n---\n**Request Information:**\n`;
-          responseText += `- **Tokens:** ${response.usage.total_tokens} (${response.usage.prompt_tokens} prompt + ${response.usage.completion_tokens} completion)\n`;
-          responseText += `- **Model:** ${response.model}\n`;
-          responseText += `- **Cost:** ${formatCost(costBreakdown)}`;
-          if (routedFrom) {
-            responseText += `\n- **Routed:** ${routedFrom} -> deepseek-flash`;
-          }
-        }
-
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: responseText,
-            },
-          ],
-          structuredContent: {
-            text: response.text,
-            model: response.model,
-            usage: response.usage,
-            finish_reason: response.finish_reason,
-            cost_usd: parseFloat(costBreakdown.totalCost.toFixed(6)),
-            pricing_tier: costBreakdown.tier,
-            ...(routedFrom ? { routed_from: routedFrom } : {}),
-          } as unknown as Record<string, unknown>,
-        };
+        const input = FimInputSchema.parse(rawInput);
+        return await runCancellable(extra, (options) => handleFim(input, client, options));
       } catch (error: unknown) {
-        console.error('[DeepSeek MCP] FIM Error:', error);
+        console.error('[DeepSeek MCP] FIM Error:', getErrorMessage(error));
         return {
-          content: [
-            {
-              type: 'text' as const,
-              text: `Error: ${getErrorMessage(error)}`,
-            },
-          ],
+          content: [{ type: 'text' as const, text: `Error: ${getErrorMessage(error)}` }],
           isError: true,
         };
       }
     }
   );
+}
+
+async function handleFim(input: FimToolInput, client: DeepSeekClient, options: CallOptions) {
+  // The same length guard as chat, across prompt + suffix
+  const { maxMessageLength, showCostInfo } = getConfig();
+  if (input.prompt.length + (input.suffix?.length ?? 0) > maxMessageLength) {
+    throw new Error(`FIM prompt+suffix exceeds maximum length of ${maxMessageLength} characters`);
+  }
+
+  console.error(
+    `[DeepSeek MCP] FIM request: model=${input.model}, prompt_len=${input.prompt.length}` +
+      (input.suffix ? `, suffix_len=${input.suffix.length}` : '')
+  );
+  const { fallback, ...response } = await client.createFimCompletion(input, options);
+  console.error(
+    `[DeepSeek MCP] FIM response: tokens=${response.usage.total_tokens}, finish_reason=${response.finish_reason}`
+  );
+
+  const cost = calculateCost(response.usage, response.model);
+  UsageTracker.getInstance().trackRequest(response.usage, cost.totalCost);
+
+  const routedFrom = isLegacyModel(input.model) ? input.model : undefined;
+  // Callers paste this text into a file, so any remark stays in the footer
+  let text = response.text;
+  if (showCostInfo) {
+    text += formatFinishNotice(response.finish_reason);
+    text += formatRequestInfo({
+      usage: response.usage,
+      model: response.model,
+      cost,
+      routed: routedFrom && `${routedFrom} -> deepseek-flash`,
+      fallback,
+    });
+  }
+
+  return {
+    content: [{ type: 'text' as const, text }],
+    structuredContent: {
+      ...response,
+      cost_usd: parseFloat(cost.totalCost.toFixed(6)),
+      pricing_tier: cost.tier,
+      ...(routedFrom ? { routed_from: routedFrom } : {}),
+      ...(fallback ? { fallback } : {}),
+    },
+  };
 }
