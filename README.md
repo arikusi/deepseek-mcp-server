@@ -20,7 +20,7 @@
 
 <p align="center">
   Compatible with Claude Code, Gemini CLI, Cursor, Windsurf, and any MCP-compatible client.<br />
-  Officially listed on the <a href="https://registry.modelcontextprotocol.io/?q=io.github.arikusi"><strong>MCP Registry</strong></a>, <a href="https://smithery.ai/servers/arikusi/deepseek-mcp-server">Smithery</a>, <a href="https://glama.ai/mcp/servers/arikusi/deepseek-mcp-server">Glama</a>, <a href="https://lobehub.com/mcp/arikusi-deepseek-mcp-server">LobeHub</a>, and <a href="https://fronteir.ai/mcp/arikusi-deepseek-mcp-server">Fronteir AI</a>.
+  Officially listed on the <a href="https://registry.modelcontextprotocol.io/?q=io.github.arikusi"><strong>MCP Registry</strong></a>, <a href="https://glama.ai/mcp/servers/arikusi/deepseek-mcp-server">Glama</a>, <a href="https://lobehub.com/mcp/arikusi-deepseek-mcp-server">LobeHub</a>, and <a href="https://fronteir.ai/mcp/arikusi-deepseek-mcp-server">Fronteir AI</a>.
 </p>
 
 <p align="center">
@@ -34,13 +34,13 @@
   </a>
 </p>
 
-> **2.4.0 follows DeepSeek's V4.1 rename.** The default model is now `deepseek-flash` (V4.1 Flash), next to `deepseek-v4-pro`. Both have a 1M-token context window and optional chain-of-thought thinking. `deepseek-v4-flash`, `deepseek-chat` and `deepseek-reasoner` keep working as legacy names and are sent as `deepseek-flash`, so existing configs need no change.
+> **2.6.0 repairs function calling.** Tool results can be sent back over as many rounds as it takes, with or without sessions, and answers that were cut off or broke down on the way are no longer passed off as complete. The [changelog](CHANGELOG.md) has the full list.
 
 ## Quick Start
 
 ### Remote (No Install)
 
-Use the hosted endpoint directly — no npm install, no Node.js required. Bring your own DeepSeek API key:
+Use the hosted endpoint directly, without npm or Node.js. Bring your own DeepSeek API key:
 
 **Claude Code:**
 ```bash
@@ -63,6 +63,8 @@ claude mcp add --transport http deepseek \
 }
 ```
 
+The hosted endpoint keeps nothing between requests. It offers `deepseek_chat` and `deepseek_fim`; sessions, `response_schema`, image input, model fallback, prompts and resources need the local server.
+
 ### Local (stdio)
 
 **Claude Code:**
@@ -76,9 +78,9 @@ gemini mcp add deepseek npx @arikusi/deepseek-mcp-server -e DEEPSEEK_API_KEY=you
 ```
 
 **Scope options** (Claude Code):
-- `-s user`: Available in all your projects (recommended)
-- `-s local`: Only in current project (default)
-- `-s project`: Project-specific `.mcp.json` file
+* `-s user`: Available in all your projects (recommended)
+* `-s local`: Only in current project (default)
+* `-s project`: Project-specific `.mcp.json` file
 
 **Get your API key:** [https://platform.deepseek.com](https://platform.deepseek.com)
 
@@ -86,34 +88,34 @@ gemini mcp add deepseek npx @arikusi/deepseek-mcp-server -e DEEPSEEK_API_KEY=you
 
 ## Features
 
-- **DeepSeek V4.1 Flash and V4 Pro**: `deepseek-flash` and `deepseek-v4-pro`, both with 1M context and optional chain-of-thought thinking mode
-- **Multi-Turn Sessions**: Conversation context preserved across requests via `session_id` parameter
-- **Model Fallback & Circuit Breaker**: Automatic fallback between models with circuit breaker protection against cascading failures
-- **MCP Resources**: `deepseek://models`, `deepseek://config`, `deepseek://usage` — query model info, config, and usage stats
-- **Thinking Mode**: Enable chain-of-thought reasoning on either model with `thinking: {type: "enabled"}`
-- **JSON Output Mode**: Structured JSON responses with `json_mode: true`
-- **Schema-Validated JSON**: Pass a `response_schema` and the server validates the output against it, with bounded repair retries and a ReDoS guard on schema patterns
-- **Function Calling**: OpenAI-compatible tool use with up to 128 tool definitions
-- **Fill-in-the-Middle (FIM)**: Code and content completion between a prefix and suffix via the `deepseek_fim` tool
-- **Cache-Aware Cost Tracking**: Automatic cost calculation with cache hit/miss breakdown, priced at the peak or off-peak rate that applied when the request ran
-- **Session Management Tool**: List, delete, and clear sessions via `deepseek_sessions` tool
-- **Configurable**: Environment-based configuration with validation
-- **12 Prompt Templates**: Templates for debugging, code review, function calling, and more
-- **Streaming Support**: Real-time response generation
-- **Multimodal Ready**: Content part types for text + image input (enable with `ENABLE_MULTIMODAL=true`)
-- **Remote Endpoint**: Hosted at `deepseek-mcp.tahirl.com/mcp` — BYOK (Bring Your Own Key), no install needed
-- **HTTP Transport**: Self-hosted remote access via Streamable HTTP with `TRANSPORT=http`
-- **Docker Ready**: Multi-stage Dockerfile with health checks for containerized deployment
-- **Tested**: 368 tests, ~92% line coverage
-- **Type-Safe**: Full TypeScript implementation
-- **MCP Compatible**: Works with any MCP-compatible CLI (Claude Code, Gemini CLI, etc.)
+* **DeepSeek V4.1 Flash and V4 Pro**: `deepseek-flash` and `deepseek-v4-pro`, both with 1M context and optional chain-of-thought thinking mode
+* **Multi-Turn Sessions**: Conversation context preserved across requests via `session_id` parameter
+* **Model Fallback & Circuit Breaker**: Automatic fallback between models with circuit breaker protection against cascading failures
+* **MCP Resources**: `deepseek://models`, `deepseek://config` and `deepseek://usage` for model info, configuration and usage stats
+* **Thinking Mode**: Enable chain-of-thought reasoning on either model with `thinking: {type: "enabled"}`
+* **JSON Output Mode**: Structured JSON responses with `json_mode: true`
+* **Schema-Validated JSON**: Pass a `response_schema` and the server validates the output against it, with bounded repair retries and a time limit that catches runaway regex patterns
+* **Function Calling**: OpenAI-compatible tool use with up to 128 tool definitions, over several rounds, stateless or in a session
+* **Fill-in-the-Middle (FIM)**: Code and content completion between a prefix and suffix via the `deepseek_fim` tool
+* **Cache-Aware Cost Tracking**: Automatic cost calculation with cache hit/miss breakdown, priced at the peak or off-peak rate that applied when the request ran
+* **Session Management Tool**: List, delete, and clear sessions via `deepseek_sessions` tool
+* **Configurable**: Environment-based configuration with validation
+* **12 Prompt Templates**: Templates for debugging, code review, function calling, and more
+* **Made for Long Answers**: Requests are streamed from DeepSeek, report progress to the client, and stop when the client cancels
+* **Multimodal Ready**: Content part types for text + image input (enable with `ENABLE_MULTIMODAL=true`)
+* **Remote Endpoint**: Hosted at `deepseek-mcp.tahirl.com/mcp`, BYOK (Bring Your Own Key), no install needed
+* **HTTP Transport**: Self-hosted remote access via Streamable HTTP with `TRANSPORT=http`
+* **Docker Ready**: Multi-stage Dockerfile with health checks for containerized deployment
+* **Tested**: 456 tests, 93% line coverage
+* **Type-Safe**: Full TypeScript implementation
+* **MCP Compatible**: Works with any MCP-compatible CLI (Claude Code, Gemini CLI, etc.)
 
 ## Installation
 
 ### Prerequisites
 
-- Node.js 22+
-- A DeepSeek API key (get one at [https://platform.deepseek.com](https://platform.deepseek.com))
+* Node.js 22+
+* A DeepSeek API key (get one at [https://platform.deepseek.com](https://platform.deepseek.com))
 
 ### Manual Installation
 
@@ -175,8 +177,8 @@ If your MCP client doesn't support the `add` command, manually add to your confi
 ```
 
 **Config file locations:**
-- **Claude Code**: `~/.claude.json` (add to `projects["your-project-path"].mcpServers` section)
-- **Other MCP clients**: Check your client's documentation for config file location
+* **Claude Code**: `~/.claude.json` (add to `projects["your-project-path"].mcpServers` section)
+* **Other MCP clients**: Check your client's documentation for config file location
 
 ## Available Tools
 
@@ -186,29 +188,32 @@ Chat with DeepSeek AI models with automatic cost tracking and function calling s
 
 **Parameters:**
 
-- `messages` (required): Array of conversation messages
-  - `role`: "system" | "user" | "assistant" | "tool"
-  - `content`: Message text
-  - `tool_call_id` (optional): Required for tool role messages
-- `model` (optional): "deepseek-flash" (default) or "deepseek-v4-pro". The legacy names "deepseek-v4-flash", "deepseek-chat" and "deepseek-reasoner" are still accepted and resolve to deepseek-flash (reasoner always thinks); prefer "deepseek-flash".
-- `temperature` (optional): 0-2, controls randomness (default: 1.0). Ignored when thinking mode is enabled.
-- `max_tokens` (optional): Maximum tokens to generate (both models support up to 384000)
-- `stream` (optional): Enable streaming mode (default: false)
-- `tools` (optional): Array of tool definitions for function calling (max 128)
-- `tool_choice` (optional): "auto" | "none" | "required" | `{type: "function", function: {name: "..."}}`
-- `thinking` (optional): Toggle thinking mode, `{type: "enabled"}` to reason or `{type: "disabled"}` for a fast answer (non-thinking is the default)
-- `reasoning_effort` (optional): "low", "high" (default) or "max", applies only while thinking mode is active
-- `json_mode` (optional): Enable JSON output mode (supported by both models)
-- `response_schema` (optional): A JSON Schema to validate the model output against. Implies JSON output. The server validates the parsed result and, on failure, issues up to `RESPONSE_SCHEMA_MAX_RETRIES` repair retries (default 2, set 0 to disable) that feed the validation error back to the model. Schema regex patterns are screened for ReDoS and an unsafe pattern is rejected up front.
-- `session_id` (optional): Session ID for multi-turn conversations. Previous context is automatically prepended.
+* `messages` (required): Array of conversation messages
+  * `role`: "system" | "user" | "assistant" | "tool"
+  * `content`: Message text, or an array of text and image parts when multimodal input is enabled. May be `null` on an assistant message that only called tools
+  * `tool_calls` (optional): On assistant messages, the calls the model made
+  * `reasoning_content` (optional): On assistant messages, the reasoning returned with those calls
+  * `tool_call_id` (optional): Required for tool role messages
+* `model` (optional): "deepseek-flash" (default) or "deepseek-v4-pro". The legacy names "deepseek-v4-flash", "deepseek-chat" and "deepseek-reasoner" are still accepted and resolve to deepseek-flash (reasoner always thinks); prefer "deepseek-flash".
+* `temperature` (optional): 0-2, controls randomness (default: 1.0). Ignored when thinking mode is enabled.
+* `max_tokens` (optional): Maximum tokens to generate, up to 393216. When left out, DeepSeek stops at 8K tokens, at 64K in thinking mode, or at 128K with `reasoning_effort: "max"`
+* `stream` (optional): Has no effect and is kept for compatibility. Requests are always streamed from DeepSeek, and the tool returns the complete answer
+* `tools` (optional): Array of tool definitions for function calling (max 128)
+* `tool_choice` (optional): "auto" | "none" | "required" | `{type: "function", function: {name: "..."}}`
+* `thinking` (optional): Toggle thinking mode, `{type: "enabled"}` to reason or `{type: "disabled"}` for a fast answer (non-thinking is the default)
+* `reasoning_effort` (optional): "low", "high" (default) or "max", applies only while thinking mode is active
+* `json_mode` (optional): Enable JSON output mode (supported by both models)
+* `response_schema` (optional): A JSON Schema to validate the model output against. Implies JSON output. The server validates the parsed result and, on failure, issues up to `RESPONSE_SCHEMA_MAX_RETRIES` repair retries (default 2, set 0 to disable) that feed the validation error back to the model. Drafts 07, 2019-09 and 2020-12 are supported. An unusable schema is reported before anything is sent to DeepSeek.
+* `session_id` (optional): Session ID for multi-turn conversations. Previous context is automatically prepended.
 
 **Response includes:**
-- Content with formatting (recovered as clean JSON when JSON output is requested)
-- Function call results (if tools were used)
-- Request information (tokens, model, cost in USD)
-- `structuredContent.request`: a self-contained per-request usage and cost summary (token counts, cache hit/miss, `cost_usd`, and the `pricing_tier` it was priced at), aggregated across any repair retries
-- `structuredContent.effective` and `fallback`: what was actually sent after alias/thinking resolution, and any silent model fallback that fired
-- `structuredContent.schema`: when `response_schema` is used, `{valid, attempts, error?}`; `json_parse_error` when JSON output could not be recovered
+* Content with formatting (recovered as clean JSON when JSON output is requested)
+* Function call results (if tools were used)
+* A note when the answer is incomplete, for example because it reached `max_tokens`
+* Request information (tokens, model, cost in USD)
+* `structuredContent.request`: a self-contained per-request usage and cost summary (token counts, cache hit/miss, `cost_usd`, and the `pricing_tier` it was priced at), aggregated across any repair retries
+* `structuredContent.effective` and `fallback`: what was actually sent after alias/thinking resolution, and any silent model fallback that fired
+* `structuredContent.schema`: when `response_schema` is used, `{valid, attempts, error?}`; `json_parse_error` when JSON output could not be recovered
 
 **Example:**
 
@@ -291,7 +296,30 @@ Thinking mode returns the chain-of-thought in `<thinking>` tags followed by the 
 }
 ```
 
-When the model decides to call a function, the response includes `tool_calls` with the function name and arguments. You can then send the result back using a `tool` role message with the matching `tool_call_id`.
+When the model decides to call a function, the response includes `tool_calls` with the function name and arguments. Run the function and send the result back. DeepSeek wants to see the whole exchange, so repeat the assistant message with its `tool_calls`, and with its `reasoning_content` if it had any:
+
+```json
+{
+  "messages": [
+    { "role": "user", "content": "What's the weather in Istanbul?" },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_abc123",
+          "type": "function",
+          "function": { "name": "get_weather", "arguments": "{\"location\": \"Istanbul\"}" }
+        }
+      ]
+    },
+    { "role": "tool", "tool_call_id": "call_abc123", "content": "18C, light rain" }
+  ],
+  "tools": ["... the same tool definitions as before ..."]
+}
+```
+
+With a `session_id` the server remembers the exchange, and the `tool` message alone is enough.
 
 **Thinking Mode Example:**
 
@@ -308,7 +336,7 @@ When the model decides to call a function, the response includes `tool_calls` wi
 }
 ```
 
-When thinking mode is enabled, `temperature` and `top_p` are automatically ignored.
+When thinking mode is enabled, `temperature` is ignored.
 
 **JSON Output Mode Example:**
 
@@ -350,7 +378,7 @@ JSON mode ensures the model outputs valid JSON. Include the word "json" in your 
 }
 ```
 
-The server validates the parsed output against the schema. If it does not match, it retries up to `RESPONSE_SCHEMA_MAX_RETRIES` times (default 2), feeding the validation error back to the model, and returns the first schema-valid object. A persistent mismatch is surfaced as `structuredContent.schema.valid = false` rather than a silently coerced answer. Regex patterns in the schema are screened for catastrophic backtracking (ReDoS); an unsafe pattern is rejected up front as an invalid schema.
+The server validates the parsed output against the schema. If it does not match, it retries up to `RESPONSE_SCHEMA_MAX_RETRIES` times (default 2), feeding the validation error back to the model, and returns the first schema-valid object. A persistent mismatch is surfaced as `structuredContent.schema.valid = false` rather than a silently coerced answer. If the model answers with a function call instead, the schema is not applied. Compiling a schema may take 3 seconds and checking an answer 1 second, so a regex pattern that backtracks catastrophically (ReDoS) ends in an error, not in a blocked server.
 
 **Multi-Turn Session Example:**
 
@@ -366,7 +394,7 @@ The server validates the parsed output against the schema. If it does not match,
 }
 ```
 
-Use the same `session_id` across requests to maintain conversation context. Messages are stored in memory and prepended automatically. In HTTP transport each connected MCP session has its own isolated session store — a `session_id` created by one HTTP client is not visible to another (see HTTP Transport below).
+Use the same `session_id` across requests to maintain conversation context. Messages are stored in memory and prepended automatically. When a session grows past `MAX_SESSION_MESSAGES`, the oldest turns are dropped and the system prompt stays. A request that fails leaves the session as it was. In HTTP transport each connected MCP session has its own isolated session store, so a `session_id` created by one HTTP client is not visible to another (see HTTP Transport below).
 
 ### `deepseek_fim`
 
@@ -374,17 +402,17 @@ Fill-in-the-Middle completion. You give a `prompt` (the prefix) and an optional 
 
 **Parameters:**
 
-- `prompt` (required): The prefix text before the gap. For code completion, this is the code up to the cursor.
-- `suffix` (optional): The text after the gap. The model fills the space between `prompt` and `suffix`.
-- `model` (optional): "deepseek-flash" (default) or "deepseek-v4-pro". The legacy names "deepseek-v4-flash", "deepseek-chat" and "deepseek-reasoner" are still accepted and resolve to deepseek-flash (FIM has no thinking mode).
-- `max_tokens` (optional): Maximum tokens to generate, up to 4096.
-- `temperature` (optional): 0-2, controls randomness (default: 1.0).
-- `stop` (optional): A stop string or an array of up to 16 stop strings.
+* `prompt` (required): The prefix text before the gap. For code completion, this is the code up to the cursor.
+* `suffix` (optional): The text after the gap. The model fills the space between `prompt` and `suffix`.
+* `model` (optional): "deepseek-flash" (default) or "deepseek-v4-pro". The legacy names "deepseek-v4-flash", "deepseek-chat" and "deepseek-reasoner" are still accepted and resolve to deepseek-flash (FIM has no thinking mode).
+* `max_tokens` (optional): Maximum tokens to generate, up to 4096.
+* `temperature` (optional): 0-2, controls randomness (default: 1.0).
+* `stop` (optional): A stop string or an array of up to 16 stop strings.
 
 **Response includes:**
-- The completion text
-- Request information (tokens, model, cost in USD)
-- Structured data with `text`, `usage`, `finish_reason`, `cost_usd` and `pricing_tier` fields
+* The completion text
+* Request information (tokens, model, cost in USD)
+* Structured data with `text`, `usage`, `finish_reason`, `cost_usd` and `pricing_tier` fields, plus `fallback` when the other model answered
 
 **Example (code completion):**
 
@@ -404,8 +432,8 @@ The model returns the missing middle, e.g. `fib(n-1) + fib(n-2)`, using both the
 Manage conversation sessions.
 
 **Parameters:**
-- `action` (required): "list" | "clear" | "delete"
-- `session_id` (optional): Required when action is "delete"
+* `action` (required): "list" | "clear" | "delete"
+* `session_id` (optional): Required when action is "delete"
 
 **Examples:**
 ```json
@@ -426,16 +454,18 @@ MCP Resources provide read-only data about the server:
 
 ## Model Fallback & Circuit Breaker
 
-When a model fails with a retryable error (429, 503, timeout), the server automatically falls back to the other model:
-- `deepseek-flash` fails → tries `deepseek-v4-pro`
-- `deepseek-v4-pro` fails → tries `deepseek-flash`
+When DeepSeek is overloaded or fails (HTTP 429 or 5xx, or a stream that breaks off), the server automatically falls back to the other model:
+* `deepseek-flash` fails → tries `deepseek-v4-pro`
+* `deepseek-v4-pro` fails → tries `deepseek-flash`
 
 The legacy names (which resolve to deepseek-flash) fall back to `deepseek-v4-pro`.
 
-The circuit breaker protects against cascading failures:
-- After `CIRCUIT_BREAKER_THRESHOLD` consecutive failures (default: 5), the circuit **opens** (fast-fail mode)
-- After `CIRCUIT_BREAKER_RESET_TIMEOUT` ms (default: 30000), it enters **half-open** state and sends a probe request
-- If the probe succeeds, the circuit **closes** and normal operation resumes
+There is no fallback for errors the other model would answer with as well: a bad request, a wrong key, an empty balance, or no connection to DeepSeek at all. Requests with images stay on `deepseek-flash`, because `deepseek-v4-pro` accepts images but cannot see them.
+
+Each model has a circuit breaker that protects against cascading failures. Mistakes in a request do not count:
+* After `CIRCUIT_BREAKER_THRESHOLD` consecutive failures (default: 5), the circuit **opens** (fast-fail mode)
+* After `CIRCUIT_BREAKER_RESET_TIMEOUT` ms (default: 30000), it enters **half-open** state and sends a probe request
+* If the probe succeeds, the circuit **closes** and normal operation resumes
 
 Fallback can be disabled with `FALLBACK_ENABLED=false`.
 
@@ -444,22 +474,22 @@ Fallback can be disabled with `FALLBACK_ENABLED=false`.
 Prompt templates (12 total):
 
 ### Core Reasoning
-- **debug_with_reasoning**: Debug code with step-by-step analysis
-- **code_review_deep**: Comprehensive code review (security, performance, quality)
-- **research_synthesis**: Research topics and create structured reports
-- **strategic_planning**: Create strategic plans with reasoning
-- **explain_like_im_five**: Explain complex topics in simple terms
+* **debug_with_reasoning**: Debug code with step-by-step analysis
+* **code_review_deep**: Comprehensive code review (security, performance, quality)
+* **research_synthesis**: Research topics and create structured reports
+* **strategic_planning**: Create strategic plans with reasoning
+* **explain_like_im_five**: Explain complex topics in simple terms
 
 ### Advanced
-- **mathematical_proof**: Prove mathematical statements rigorously
-- **argument_validation**: Analyze arguments for logical fallacies
-- **creative_ideation**: Generate creative ideas with feasibility analysis
-- **cost_comparison**: Compare LLM costs for tasks
-- **pair_programming**: Interactive coding with explanations
+* **mathematical_proof**: Prove mathematical statements rigorously
+* **argument_validation**: Analyze arguments for logical fallacies
+* **creative_ideation**: Generate creative ideas with feasibility analysis
+* **cost_comparison**: Compare LLM costs for tasks
+* **pair_programming**: Interactive coding with explanations
 
 ### Function Calling
-- **function_call_debug**: Debug function calling issues with tool definitions and messages
-- **create_function_schema**: Generate JSON Schema for function calling from natural language
+* **function_call_debug**: Debug function calling issues with tool definitions and messages
+* **create_function_schema**: Generate JSON Schema for function calling from natural language
 
 Each prompt is optimized for thinking mode (deepseek-flash with `thinking: {type: "enabled"}`) to provide detailed reasoning.
 
@@ -467,25 +497,25 @@ Each prompt is optimized for thinking mode (deepseek-flash with `thinking: {type
 
 Both models have a 1M-token context window, up to 384K output tokens, and support function calling, JSON mode, and optional chain-of-thought thinking. They are non-thinking by default here for fast responses; enable reasoning with `thinking: {type: "enabled"}`.
 
-DeepSeek bills by time of day. Peak is 01:00-04:00 and 06:00-10:00 UTC, Monday to Friday, and costs twice the off-peak rate; every other hour, including weekends, is off-peak. The cost this server reports uses whichever rate applied when the request ran. Prices below are USD per 1M tokens, from DeepSeek's pricing page as of 2026-10-23.
+DeepSeek bills by time of day. Peak is 01:00-04:00 and 06:00-10:00 UTC, Monday to Friday, and costs twice the off-peak rate; every other hour is off-peak, and so are weekends and Chinese public holidays (the server knows them through 2027). The cost this server reports uses whichever rate applied when the request ran. Prices below are USD per 1M tokens, from DeepSeek's pricing page as of 2026-12-24.
 
 ### deepseek-flash (default)
 
-- **Model**: DeepSeek-V4.1-Flash-1017
-- **Best for**: General conversations, coding, content generation, agent loops
-- **Context**: 1M tokens
-- **Max Output**: 384K tokens
-- **Off-peak**: $0.003 cache hit, $0.15 cache miss, $0.60 output
-- **Peak**: $0.006 cache hit, $0.30 cache miss, $1.20 output
+* **Model**: DeepSeek-V4.1-Flash-1214
+* **Best for**: General conversations, coding, content generation, agent loops
+* **Context**: 1M tokens
+* **Max Output**: 384K tokens
+* **Off-peak**: $0.003 cache hit, $0.15 cache miss, $0.60 output
+* **Peak**: $0.006 cache hit, $0.30 cache miss, $1.20 output
 
 ### deepseek-v4-pro
 
-- **Model**: DeepSeek-V4-Pro-0813
-- **Best for**: Hard multi-step tasks where you want the larger model
-- **Context**: 1M tokens
-- **Max Output**: 384K tokens
-- **Off-peak**: $0.022 cache hit, $0.66 cache miss, $1.98 output
-- **Peak**: $0.044 cache hit, $1.32 cache miss, $3.96 output
+* **Model**: DeepSeek-V4-Pro-0813
+* **Best for**: Hard multi-step tasks where you want the larger model
+* **Context**: 1M tokens
+* **Max Output**: 384K tokens
+* **Off-peak**: $0.022 cache hit, $0.66 cache miss, $1.98 output
+* **Peak**: $0.044 cache hit, $1.32 cache miss, $3.96 output
 
 DeepSeek's own benchmarks put V4.1 Flash ahead of V4 Pro, so Flash is the better default for most work.
 
@@ -501,26 +531,28 @@ The server is configured via environment variables. All settings except `DEEPSEE
 |----------|---------|-------------|
 | `DEEPSEEK_API_KEY` | (required) | Your DeepSeek API key |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | Custom API endpoint |
-| `DEFAULT_MODEL` | `deepseek-flash` | Default model for requests |
+| `DEFAULT_MODEL` | `deepseek-flash` | Default model for requests. An unknown name falls back to `deepseek-flash` with a warning |
 | `SHOW_COST_INFO` | `true` | Show cost info in responses |
-| `REQUEST_TIMEOUT` | `60000` | Request timeout in milliseconds |
-| `MAX_RETRIES` | `2` | Maximum retry count for failed requests |
+| `REQUEST_TIMEOUT` | `60000` | How long DeepSeek may stay silent, in milliseconds, before the request is given up. An answer that keeps coming is never cut off, however long it takes |
+| `MAX_RETRIES` | `2` | How often a failed request is repeated on the same model |
 | `SKIP_CONNECTION_TEST` | `false` | Skip startup API connection test |
 | `MAX_MESSAGE_LENGTH` | `100000` | Maximum message content length (characters) |
-| `SESSION_TTL_MINUTES` | `30` | Session time-to-live in minutes |
+| `SESSION_TTL_MINUTES` | `30` | Session time-to-live in minutes. In HTTP mode also the time after which an idle client connection is closed |
 | `MAX_SESSIONS` | `100` | Maximum number of concurrent sessions |
 | `FALLBACK_ENABLED` | `true` | Enable automatic model fallback on errors |
 | `CIRCUIT_BREAKER_THRESHOLD` | `5` | Consecutive failures before circuit opens |
 | `CIRCUIT_BREAKER_RESET_TIMEOUT` | `30000` | Milliseconds before circuit half-opens |
 | `MAX_SESSION_MESSAGES` | `200` | Max messages per session (sliding window) |
 | `RESPONSE_SCHEMA_MAX_RETRIES` | `2` | Repair retries when a `response_schema` validation fails (0 disables) |
-| `ENABLE_MULTIMODAL` | `false` | Enable multimodal (image) input support |
+| `ENABLE_MULTIMODAL` | `false` | Enable image input. `deepseek-flash` is the model that can see |
 | `TRANSPORT` | `stdio` | Transport mode: `stdio` or `http` |
 | `HTTP_PORT` | `3000` | HTTP server port (when TRANSPORT=http) |
 | `HTTP_HOST` | `127.0.0.1` | Bind address for HTTP transport. Loopback by default so a fresh run is not exposed. Set to `0.0.0.0` to accept remote connections (do this only with auth or a proxy in front) |
-| `HTTP_AUTH_TOKEN` | _(unset)_ | When set, `POST /mcp` requires `Authorization: Bearer <token>`. `/health` stays open. Strongly recommended whenever the port is reachable beyond localhost |
+| `HTTP_AUTH_TOKEN` | _(unset)_ | When set, `/mcp` requires `Authorization: Bearer <token>`. `/health` stays open. Strongly recommended whenever the port is reachable beyond localhost |
 | `HTTP_ALLOWED_HOSTS` | _(unset)_ | Comma-separated list of allowed `Host` headers for DNS rebinding protection when binding to `0.0.0.0` (e.g. `mcp.example.com,localhost`). The Docker image defaults it to `localhost,127.0.0.1,[::1]` |
 | `HTTP_ALLOW_UNPROTECTED_BIND` | `false` | Set to `true` to bind `0.0.0.0` with neither `HTTP_ALLOWED_HOSTS` nor `HTTP_AUTH_TOKEN`. The server otherwise refuses to start in that combination |
+
+Booleans take `true`/`false`, `1`/`0`, `yes`/`no` and `on`/`off`. An empty variable counts as unset. A number that cannot be read, such as `60s`, stops the server with a message that names the variable.
 
 **Example with custom config:**
 ```bash
@@ -535,46 +567,32 @@ claude mcp add -s user deepseek npx @arikusi/deepseek-mcp-server \
 ### Project Structure
 
 ```
-deepseek-mcp-server/
-├── worker/                  # Cloudflare Worker (remote BYOK endpoint)
-│   ├── src/index.ts         # Worker entry point
-│   ├── wrangler.toml        # Cloudflare config
-│   └── package.json
-├── src/
-│   ├── index.ts              # Entry point, bootstrap
-│   ├── server.ts             # McpServer factory (auto-version)
-│   ├── deepseek-client.ts    # DeepSeek API wrapper (circuit breaker + fallback)
-│   ├── config.ts             # Centralized config with Zod validation
-│   ├── cost.ts               # Cost calculation and formatting
-│   ├── schemas.ts            # Zod input validation schemas
-│   ├── types.ts              # TypeScript types + type guards
-│   ├── errors.ts             # Custom error classes
-│   ├── session.ts            # In-memory session store (multi-turn)
-│   ├── circuit-breaker.ts    # Circuit breaker pattern
-│   ├── usage-tracker.ts      # Usage statistics tracker
-│   ├── transport-http.ts     # Streamable HTTP transport (Express)
-│   ├── tools/
-│   │   ├── deepseek-chat.ts  # deepseek_chat tool (sessions + fallback)
-│   │   ├── deepseek-fim.ts   # deepseek_fim tool (fill-in-the-middle)
-│   │   ├── deepseek-sessions.ts # deepseek_sessions tool
-│   │   └── index.ts          # Tool registration aggregator
-│   ├── resources/
-│   │   ├── models.ts         # deepseek://models resource
-│   │   ├── config.ts         # deepseek://config resource
-│   │   ├── usage.ts          # deepseek://usage resource
-│   │   └── index.ts          # Resource registration aggregator
-│   └── prompts/
-│       ├── core.ts           # 5 core reasoning prompts
-│       ├── advanced.ts       # 5 advanced prompts
-│       ├── function-calling.ts # 2 function calling prompts
-│       └── index.ts          # Prompt registration aggregator
-├── dist/                     # Compiled JavaScript
-├── llms.txt                  # AI discoverability index
-├── llms-full.txt             # Full docs for LLM context
-├── vitest.config.ts          # Test configuration
-├── package.json
-├── tsconfig.json
-└── README.md
+src/
+├── index.ts               # Entry point: stdio or HTTP
+├── app.ts                 # Puts a server together from the parts below
+├── server.ts              # McpServer with name and version
+├── config.ts              # Environment variables, validated with Zod
+├── transport-http.ts      # Streamable HTTP on Express: auth, sessions, shutdown
+├── tools/                 # deepseek_chat, deepseek_fim, deepseek_sessions
+├── resources/             # deepseek://models, config, usage
+├── prompts/               # 12 prompt templates
+├── deepseek-client.ts     # Calls DeepSeek: circuit breaker and fallback
+├── upstream-errors.ts     # Whose fault an error is, which decides about both
+├── idle-timeout.ts        # Gives up on connections that go silent
+├── session.ts             # In-memory conversations
+├── json-output.ts         # JSON recovery, response_schema and repair retries
+├── schema-validate.ts     # JSON Schema checks under a time limit
+│
+│   Shared with the worker, free of Node.js APIs:
+├── models.ts              # Model names and limits
+├── schemas.ts             # Tool parameters
+├── tool-info.ts           # Tool titles, descriptions and hints
+├── deepseek-request.ts    # Tool input to API request
+├── deepseek-stream.ts     # API stream to one answer
+├── cost.ts                # Prices, peak hours, cost of a request
+└── format.ts              # The text a tool returns
+worker/                    # Hosted BYOK endpoint on Cloudflare Workers
+scripts/smoke.mjs          # Runs the built server as a process and checks it
 ```
 
 ### Building
@@ -602,6 +620,8 @@ npm run test:watch
 npm run test:coverage
 ```
 
+Most of the behaviour is covered from the outside: `src/app.test.ts` and `src/http.test.ts` connect a real MCP client to the server and answer its requests from a fake DeepSeek on a local socket, and `worker/src/worker.test.ts` does the same for the worker.
+
 ### Testing Locally
 
 ```bash
@@ -622,9 +642,9 @@ A hosted BYOK (Bring Your Own Key) endpoint is available at:
 https://deepseek-mcp.tahirl.com/mcp
 ```
 
-Send your DeepSeek API key as `Authorization: Bearer <key>`. No server-side API key stored — your key is used directly per request. Powered by Cloudflare Workers (global edge, zero cold start).
+Send your DeepSeek API key as `Authorization: Bearer <key>`. The key is passed on to DeepSeek and stored nowhere. For each tool call the server logs the tool, the model, whether it worked and how long it took, never the key or any content. Powered by Cloudflare Workers.
 
-> **Note:** Thinking mode may take over 30 seconds for complex queries. Some MCP clients (e.g. Claude Code) have built-in tool call timeouts that may interrupt long-running requests. When latency matters, the default non-thinking mode is recommended.
+> **Note:** Thinking mode can take minutes on hard questions, and some MCP clients give up on a tool call before that. When latency matters, stay with the default non-thinking mode. The local server sends progress notifications while it waits, which keeps clients that support them on the line.
 
 ```bash
 # Test health
@@ -633,8 +653,9 @@ curl https://deepseek-mcp.tahirl.com/health
 # Test MCP (requires auth)
 curl -X POST https://deepseek-mcp.tahirl.com/mcp \
   -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
   -H "Authorization: Bearer YOUR_KEY" \
-  -d '{"jsonrpc":"2.0","method":"initialize","params":{"capabilities":{}},"id":1}'
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"1.0"}}}'
 ```
 
 ### HTTP Transport (Self-Hosted)
@@ -650,7 +671,7 @@ Test the health endpoint:
 curl http://localhost:3000/health
 ```
 
-The MCP endpoint is available at `POST /mcp` (Streamable HTTP protocol).
+The MCP endpoint is available at `/mcp` (Streamable HTTP protocol) and takes request bodies up to 4 MB. A client that has been idle for `SESSION_TTL_MINUTES` is disconnected and gets a 404 on its next request, which tells MCP clients to connect again. On SIGTERM the server stops taking connections and gives running calls 8 seconds to finish.
 
 **Securing the endpoint (read before exposing it).** In self-hosted HTTP mode the
 server holds your `DEEPSEEK_API_KEY` and uses it for every `deepseek_chat` call.
@@ -674,7 +695,7 @@ curl -X POST http://mcp.example.com:3000/mcp \
   -H "Authorization: Bearer YOUR_TOKEN" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
-  -d '{"jsonrpc":"2.0","method":"initialize","params":{"capabilities":{}},"id":1}'
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"1.0"}}}'
 ```
 
 `HTTP_AUTH_TOKEN` is a static gateway token for the self-hosted endpoint and is
@@ -703,6 +724,8 @@ docker run -d -p 127.0.0.1:3000:3000 \
 DEEPSEEK_API_KEY=your-key HTTP_AUTH_TOKEN=your-token docker compose up -d
 ```
 
+Compose also reads these two, and any other setting, from a `.env` file. [`.env.example`](.env.example) lists them all.
+
 The image runs HTTP transport on port 3000 with a health check. Inside the
 container it binds `0.0.0.0` (required for the port mapping to work), so control
 exposure at the publish layer: the example above and the bundled
@@ -717,7 +740,7 @@ request carrying it gets a 403. Publishing on a public interface? Set
 
 ## Troubleshooting
 
-### "DEEPSEEK_API_KEY environment variable is not set"
+### "DEEPSEEK_API_KEY is required"
 
 **Option 1: Use the correct installation command**
 ```bash
@@ -765,19 +788,6 @@ Make the file executable:
 chmod +x dist/index.js
 ```
 
-## Publishing to npm
-
-To share this MCP server with others:
-
-1. Run `npm login`
-2. Run `npm publish --access public`
-
-Users can then install with:
-
-```bash
-npm install -g @arikusi/deepseek-mcp-server
-```
-
 ## Contributing
 
 Contributions are welcome! Please read our [Contributing Guidelines](CONTRIBUTING.md) before submitting PRs.
@@ -802,7 +812,7 @@ npm run watch
 # Run tests
 npm test
 
-# Lint
+# Type-check, tests included
 npm run lint
 ```
 
@@ -816,22 +826,22 @@ MIT License - see [LICENSE](LICENSE) file for details
 
 ## Support
 
-- [Documentation](https://github.com/arikusi/deepseek-mcp-server#readme)
-- [Bug Reports](https://github.com/arikusi/deepseek-mcp-server/issues)
-- [Discussions](https://github.com/arikusi/deepseek-mcp-server/discussions)
-- Contact: [GitHub Issues](https://github.com/arikusi/deepseek-mcp-server/issues)
+* [Documentation](https://github.com/arikusi/deepseek-mcp-server#readme)
+* [Bug Reports](https://github.com/arikusi/deepseek-mcp-server/issues)
+* [Discussions](https://github.com/arikusi/deepseek-mcp-server/discussions)
+* Contact: [GitHub Issues](https://github.com/arikusi/deepseek-mcp-server/issues)
 
 ## Resources
 
-- [DeepSeek Platform](https://platform.deepseek.com) - Get your API key
-- [Model Context Protocol](https://modelcontextprotocol.io) - MCP specification
-- [DeepSeek API Documentation](https://api-docs.deepseek.com) - API reference
+* [DeepSeek Platform](https://platform.deepseek.com) - Get your API key
+* [Model Context Protocol](https://modelcontextprotocol.io) - MCP specification
+* [DeepSeek API Documentation](https://api-docs.deepseek.com) - API reference
 
 ## Acknowledgments
 
-- Built with [Model Context Protocol SDK](https://github.com/modelcontextprotocol/typescript-sdk)
-- Uses [OpenAI SDK](https://github.com/openai/openai-node) for API compatibility
-- Created for the MCP community
+* Built with [Model Context Protocol SDK](https://github.com/modelcontextprotocol/typescript-sdk)
+* Uses [OpenAI SDK](https://github.com/openai/openai-node) for API compatibility
+* Created for the MCP community
 
 ---
 

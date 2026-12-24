@@ -12,7 +12,7 @@ know how you would like to be credited). Coordinated disclosure is appreciated.
 
 ## Supported versions
 
-Always use the latest release. Four disclosed vulnerabilities affect older versions:
+Always use the latest release. These disclosed vulnerabilities affect older versions:
 
 | Affected | Issue | Fixed in |
 |---|---|---|
@@ -20,6 +20,8 @@ Always use the latest release. Four disclosed vulnerabilities affect older versi
 | `>= 1.4.2, < 1.8.0` | Missing authentication on the self-hosted HTTP endpoint (CVE-2026-55605, GHSA-72f3-6w86-7rv3) | 1.8.0 |
 | `>= 1.8.0, < 2.3.0` | DNS rebinding against the shipped Docker default, exposing the API key to unauthenticated tool calls (GHSA-pf89-39r3-75vq) | 2.3.0 |
 | `>= 2.2.0, < 2.3.0` | `response_schema` ReDoS guard bypassed through `$ref` past the schema depth cap (GHSA-x8gc-v7v9-72wv) | 2.3.0 |
+| `>= 2.2.0, < 2.6.0` | `response_schema` ReDoS guard missed some patterns, for example ones with Unicode properties. It has been replaced by a time limit | 2.6.0 |
+| `>= 2.2.0, < 2.6.0` | A `response_schema` with `"$async": true` could end the process, for all clients in HTTP mode | 2.6.0 |
 
 Upgrade if you are on an earlier version.
 
