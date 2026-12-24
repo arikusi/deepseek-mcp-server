@@ -29,7 +29,7 @@ import { getErrorMessage, getTextContent } from '../types.js';
 import { UsageTracker } from '../usage-tracker.js';
 import { runCancellable, type ToolExtra } from './call-context.js';
 
-const outputSchema = {
+const outputSchema = z.object({
   content: z.string(),
   reasoning_content: z.string().optional(),
   model: z.string(),
@@ -95,7 +95,7 @@ const outputSchema = {
   cost_usd: z.number().optional(),
   routed_from: z.string().optional(),
   session_id: z.string().optional(),
-};
+});
 
 /** Checks that need the config, on top of the schema */
 function assertAllowed(input: ChatToolInput): void {
@@ -160,7 +160,7 @@ export function registerChatTool(
         CHAT_TOOL.description +
         'Features: multi-turn sessions (session_id), function calling (tools parameter), thinking mode, ' +
         'JSON output mode, multimodal input (when enabled), automatic cost tracking, and model fallback with circuit breaker resilience.',
-      inputSchema: serverChatToolShape(getConfig().defaultModel),
+      inputSchema: z.object(serverChatToolShape(getConfig().defaultModel)),
       outputSchema,
       annotations: COMPLETION_ANNOTATIONS,
     },

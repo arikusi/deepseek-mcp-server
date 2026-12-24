@@ -20,10 +20,10 @@ import {
 import { version } from '../package.json';
 import { createChatCompletion, createFimCompletion, DeepSeekError } from './deepseek.js';
 
-const chatShape = chatToolShape();
-const fimShape = fimToolShape();
-type ChatInput = z.infer<z.ZodObject<typeof chatShape>>;
-type FimInput = z.infer<z.ZodObject<typeof fimShape>>;
+const chatInput = z.object(chatToolShape());
+const fimInput = z.object(fimToolShape());
+type ChatInput = z.infer<typeof chatInput>;
+type FimInput = z.infer<typeof fimInput>;
 
 const chatConfig = {
   title: CHAT_TOOL.title,
@@ -41,14 +41,14 @@ const fimConfig = {
 
 /** Tool listing for the server card, in the form tools/list has it */
 export function describeTools() {
-  const describe = (name: string, config: typeof chatConfig | typeof fimConfig, shape: z.ZodRawShape) => ({
+  const describe = (name: string, config: typeof chatConfig | typeof fimConfig, input: z.ZodType) => ({
     name,
     ...config,
-    inputSchema: z.toJSONSchema(z.object(shape), { io: 'input' }),
+    inputSchema: z.toJSONSchema(input, { io: 'input' }),
   });
   return [
-    describe(CHAT_TOOL.name, chatConfig, chatShape),
-    describe(FIM_TOOL.name, fimConfig, fimShape),
+    describe(CHAT_TOOL.name, chatConfig, chatInput),
+    describe(FIM_TOOL.name, fimConfig, fimInput),
   ];
 }
 
@@ -155,11 +155,11 @@ export function createMcpServer(apiKey: string): McpServer {
     { maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS }
   );
 
-  server.registerTool(CHAT_TOOL.name, { ...chatConfig, inputSchema: chatShape }, (input) => {
+  server.registerTool(CHAT_TOOL.name, { ...chatConfig, inputSchema: chatInput }, (input) => {
     const log: CallLog = { model: input.model };
     return runTool(CHAT_TOOL.name, log, () => chat(apiKey, input, log));
   });
-  server.registerTool(FIM_TOOL.name, { ...fimConfig, inputSchema: fimShape }, (input) => {
+  server.registerTool(FIM_TOOL.name, { ...fimConfig, inputSchema: fimInput }, (input) => {
     const log: CallLog = { model: input.model };
     return runTool(FIM_TOOL.name, log, () => fim(apiKey, input, log));
   });

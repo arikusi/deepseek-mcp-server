@@ -21,7 +21,7 @@ import { getErrorMessage } from '../types.js';
 import { UsageTracker } from '../usage-tracker.js';
 import { runCancellable, type ToolExtra } from './call-context.js';
 
-const outputSchema = {
+const outputSchema = z.object({
   text: z.string(),
   model: z.string(),
   usage: z.object({
@@ -44,7 +44,7 @@ const outputSchema = {
       reason: z.string(),
     })
     .optional(),
-};
+});
 
 export function registerFimTool(server: McpServer, client: DeepSeekClient): void {
   server.registerTool(
@@ -54,7 +54,7 @@ export function registerFimTool(server: McpServer, client: DeepSeekClient): void
       description:
         FIM_TOOL.description +
         'Includes automatic cost tracking and model fallback with circuit breaker resilience.',
-      inputSchema: fimToolShape(getConfig().defaultModel),
+      inputSchema: z.object(fimToolShape(getConfig().defaultModel)),
       outputSchema,
       annotations: COMPLETION_ANNOTATIONS,
     },
